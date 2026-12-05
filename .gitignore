@@ -1,0 +1,6 @@
+# Logbestanden en tijdelijke bestanden
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store

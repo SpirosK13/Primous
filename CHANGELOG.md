@@ -1,0 +1,19 @@
+# Changelog
+
+Alle noemenswaardige wijzigingen aan dit project staan in dit bestand.
+
+De indeling volgt [Keep a Changelog](https://keepachangelog.com/nl/1.1.0/)
+en het project gebruikt [Semantic Versioning](https://semver.org/lang/nl/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-05
+
+### Added
+- `bootstrap.sh`: werkt het systeem bij met `apt update`, `upgrade`,
+  `dist-upgrade` en `autoremove --purge`; vraagt zelf om sudo en meldt
+  of een herstart nodig is.
+- README, `.gitignore`, `VERSION` en deze changelog.
+
+[Unreleased]: https://github.com/SpirosK13/Primous/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/SpirosK13/Primous/releases/tag/v0.1.0
