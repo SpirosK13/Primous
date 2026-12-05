@@ -42,7 +42,7 @@ Vóór de updates controleert het script Ubuntu en Ubuntu Pro, koppelt zo nodig 
 3. `usg fix cis_level1_workstation`
 4. `usg audit cis_level1_workstation`; het rapport staat daarna in `/var/lib/usg/`
 
-Een audit waarin niet alle regels slagen geeft een waarschuwing (exitcode 0). Maakt `usg audit` geen nieuw rapport, dan is de audit niet uitgevoerd en stopt het script met een fout.
+Het script leest het nieuwe XML-rapport (XCCDF, het formaat van OpenSCAP) en toont hoeveel regels geslaagd en niet geslaagd zijn. Slagen niet alle regels, dan volgt een waarschuwing (exitcode 0). Ontbreekt het XML-rapport, of is het leeg, afgebroken of zonder uitgevoerde regels, dan is de audit niet (volledig) uitgevoerd en stopt het script met een fout.
 
 **Let op**
 

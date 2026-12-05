@@ -1,22 +1,56 @@
 #!/usr/bin/env bash
-# Nep-'usg' voor de unittests. Toestand in $MOCK_STATE:
-#   audit_fails     audit uitgevoerd, niet alle regels geslaagd (code 1, wel rapport)
-#   audit_error     audit niet uitgevoerd (code 1, geen rapport)
-#   audit_no_report code 0, maar geen rapport
-#   fix_fails       usg fix mislukt (code 3)
+# Nep-'usg' voor de unittests. Schrijft bij 'audit' een XCCDF-rapport zoals
+# OpenSCAP/USG dat doet. Toestand in $MOCK_STATE:
+#   fix_fails            usg fix mislukt (code 3)
+#   audit_fails          één regel niet geslaagd (code 1, geldig rapport)
+#   audit_rule_error     één regel met uitslag 'error' (code 0)
+#   audit_error          audit niet uitgevoerd (code 1, geen rapport)
+#   audit_no_report      code 0, maar geen rapport
+#   audit_html_only      alleen een HTML-rapport, geen XML
+#   audit_empty_report   leeg XML-bestand
+#   audit_partial_report afgebroken XML-bestand
+#   audit_no_results     geldige XML zonder uitgevoerde regels
 printf 'usg %s\n' "$*" >>"$MOCK_LOG"
-if [[ "${1:-}" == "fix" && -f "$MOCK_STATE/fix_fails" ]]; then
+has() { [[ -f "$MOCK_STATE/$1" ]]; }
+
+if [[ "${1:-}" == "fix" ]] && has fix_fails; then
     exit 3
 fi
-if [[ "${1:-}" == "audit" ]]; then
-    if [[ -f "$MOCK_STATE/audit_error" ]]; then
-        echo "usg: fout bij uitvoeren" >&2
-        exit 1
-    fi
-    if [[ ! -f "$MOCK_STATE/audit_no_report" ]]; then
-        touch "$PRIMOUS_TEST_USG_DIR/usg-report-test.html" "$PRIMOUS_TEST_USG_DIR/usg-results-test.xml"
-    fi
-    if [[ -f "$MOCK_STATE/audit_fails" ]]; then
-        exit 1
-    fi
+[[ "${1:-}" == "audit" ]] || exit 0
+
+if has audit_error; then
+    echo "usg: fout bij uitvoeren" >&2
+    exit 1
 fi
+has audit_no_report && exit 0
+
+dir="$PRIMOUS_TEST_USG_DIR"
+touch "$dir/usg-report-test.html"
+has audit_html_only && exit 0
+
+xml="$dir/usg-results-test.xml"
+rule() { printf '    <rule-result idref="%s"><result>%s</result></rule-result>\n' "$1" "$2"; }
+if has audit_empty_report; then
+    : >"$xml"
+elif has audit_partial_report; then
+    printf '<?xml version="1.0"?>\n<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2">\n  <TestResult>\n    <rule-result idref="r1"><result>pa' >"$xml"
+else
+    {
+        echo '<?xml version="1.0"?>'
+        echo '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2">'
+        echo '  <TestResult>'
+        if has audit_no_results; then
+            rule r0 notselected
+        else
+            rule r1 pass
+            rule r2 pass
+            rule r3 notapplicable
+            has audit_fails && rule r4 fail
+            has audit_rule_error && rule r5 error
+        fi
+        echo '  </TestResult>'
+        echo '</Benchmark>'
+    } >"$xml"
+fi
+has audit_fails && exit 1
+exit 0

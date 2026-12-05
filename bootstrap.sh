@@ -186,29 +186,68 @@ ubuntu_supported() {
     return 1
 }
 
+# Leest een XCCDF/ARF-resultaatbestand (OpenSCAP, gebruikt door USG) en
+# drukt "pass fail error" af. Faalt als het bestand geen volledige XML is of
+# geen uitgevoerde regels bevat.
+usg_xml_summary() {
+    python3 -I - "$1" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except (ET.ParseError, OSError) as e:
+    sys.exit(f"onleesbaar of onvolledig: {e}")
+
+counts = {}
+for el in root.iter():
+    if el.tag.rsplit("}", 1)[-1] != "rule-result":
+        continue
+    res = next((c.text or "" for c in el if c.tag.rsplit("}", 1)[-1] == "result"), "")
+    res = res.strip()
+    if not res:
+        sys.exit("rule-result zonder uitslag")
+    counts[res] = counts.get(res, 0) + 1
+
+evaluated = sum(n for r, n in counts.items() if r != "notselected")
+if evaluated == 0:
+    sys.exit("bevat geen uitgevoerde CIS-regels")
+print(counts.get("pass", 0), counts.get("fail", 0), counts.get("error", 0) + counts.get("unknown", 0))
+PY
+}
+
 # Voert usg audit uit en onderscheidt twee soorten mislukking:
 # - de audit is uitgevoerd, maar niet alle regels slagen: waarschuwing;
-# - de audit kon niet worden uitgevoerd (geen nieuw rapport): fatale fout.
-# De exitcodes van usg audit zijn niet gedocumenteerd; daarom bepaalt het
-# nieuwe rapport in $USG_RESULTS_DIR of de audit echt is uitgevoerd.
+# - de audit is niet (volledig) uitgevoerd: fatale fout.
+# De exitcodes van usg audit zijn niet gedocumenteerd. Daarom moet er een
+# nieuw, geldig XML-rapport in $USG_RESULTS_DIR staan met uitgevoerde regels;
+# de uitslagen daarin bepalen of er een waarschuwing komt.
 run_usg_audit() {
-    local marker rc=0 reports
+    local marker rc=0 xmls xml summary err pass fail errors
     marker="$(mktemp)"
     usg audit "$@" || rc=$?
-    reports="$(find "$USG_RESULTS_DIR" -maxdepth 1 -type f \( -name '*.html' -o -name '*.xml' \) -newer "$marker" 2>/dev/null || true)"
+    xmls="$(find "$USG_RESULTS_DIR" -maxdepth 1 -type f -name '*.xml' -newer "$marker" 2>/dev/null || true)"
     rm -f "$marker"
 
-    if [[ -z "$reports" ]]; then
-        die "usg audit heeft geen nieuw rapport gemaakt in $USG_RESULTS_DIR (exitcode $rc); de audit is niet uitgevoerd."
-    fi
-    echo "Rapport:"
-    local report
-    while IFS= read -r report; do
-        echo "  $report"
-    done <<<"$reports"
-    if [[ $rc -ne 0 ]]; then
-        warn "Niet alle CIS-regels zijn geslaagd (exitcode $rc); zie het rapport."
-    fi
+    [[ -n "$xmls" ]] ||
+        die "usg audit heeft geen nieuw XML-rapport gemaakt in $USG_RESULTS_DIR (exitcode $rc); de audit is niet uitgevoerd."
+
+    while IFS= read -r xml; do
+        if summary="$(usg_xml_summary "$xml" 2>&1)"; then
+            echo "Rapport: $xml"
+            read -r pass fail errors <<<"$summary"
+            echo "Uitslag: $pass geslaagd, $fail niet geslaagd, $errors fout/onbekend"
+            if [[ $fail -gt 0 || $errors -gt 0 ]]; then
+                warn "Niet alle CIS-regels zijn geslaagd; zie het rapport."
+            elif [[ $rc -ne 0 ]]; then
+                warn "usg audit gaf exitcode $rc, maar het rapport toont geen mislukte regels."
+            fi
+            return 0
+        fi
+        err="$summary"
+    done <<<"$xmls"
+
+    die "Het auditrapport is ongeldig ($err; exitcode $rc); de audit is niet volledig uitgevoerd."
 }
 
 confirm_cis() {

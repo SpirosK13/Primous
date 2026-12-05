@@ -301,22 +301,32 @@ teardown() {
     called "usg audit --tailoring-file $BATS_TEST_TMPDIR/tailor.xml"
 }
 
-@test "audit met niet-geslaagde regels: waarschuwing, rapport, exitcode 0" {
+@test "audit met niet-geslaagde regels: waarschuwing en telling, exitcode 0" {
     pro_attached
     touch "$MOCK_STATE/audit_fails"
     run_bootstrap --yes
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd (exitcode 1)"* ]]
-    [[ "$output" == *"usg-report-test.html"* ]]
+    [[ "$output" == *"Uitslag: 2 geslaagd, 1 niet geslaagd, 0 fout/onbekend"* ]]
+    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd"* ]]
+    [[ "$output" == *"usg-results-test.xml"* ]]
     [[ "$output" == *"Klaar"* ]]
 }
 
-@test "audit alles geslaagd: rapport, geen waarschuwing" {
+@test "audit alles geslaagd: telling, geen waarschuwing" {
     pro_attached
     run_bootstrap --audit-only
     [ "$status" -eq 0 ]
-    [[ "$output" == *"usg-results-test.xml"* ]]
+    [[ "$output" == *"Uitslag: 2 geslaagd, 0 niet geslaagd, 0 fout/onbekend"* ]]
     [[ "$output" != *"Niet alle CIS-regels"* ]]
+}
+
+@test "audit met een regel met uitslag 'error': waarschuwing" {
+    pro_attached
+    touch "$MOCK_STATE/audit_rule_error"
+    run_bootstrap --audit-only
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 fout/onbekend"* ]]
+    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd"* ]]
 }
 
 @test "audit kon niet worden uitgevoerd: fatale fout" {
@@ -333,12 +343,47 @@ teardown() {
     touch "$MOCK_STATE/audit_no_report"
     run_bootstrap --audit-only
     [ "$status" -eq 1 ]
-    [[ "$output" == *"geen nieuw rapport"* ]]
+    [[ "$output" == *"geen nieuw XML-rapport"* ]]
+}
+
+@test "audit met alleen een HTML-rapport: fatale fout" {
+    pro_attached
+    touch "$MOCK_STATE/audit_html_only"
+    run_bootstrap --audit-only
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"geen nieuw XML-rapport"* ]]
+}
+
+@test "audit met leeg XML-rapport: fatale fout" {
+    pro_attached
+    touch "$MOCK_STATE/audit_empty_report"
+    run_bootstrap --audit-only
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Het auditrapport is ongeldig (onleesbaar of onvolledig"* ]]
+    [[ "$output" != *"Klaar"* ]]
+}
+
+@test "audit met afgebroken XML-rapport: fatale fout" {
+    pro_attached
+    touch "$MOCK_STATE/audit_partial_report"
+    run_bootstrap --audit-only
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Het auditrapport is ongeldig (onleesbaar of onvolledig"* ]]
+}
+
+@test "audit met XML zonder uitgevoerde regels: fatale fout" {
+    pro_attached
+    touch "$MOCK_STATE/audit_no_results"
+    run_bootstrap --audit-only
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"bevat geen uitgevoerde CIS-regels"* ]]
 }
 
 @test "audit: een oud rapport telt niet mee" {
     pro_attached
-    touch -d "2020-01-01" "$PRIMOUS_TEST_USG_DIR/usg-report-oud.html"
+    printf '<?xml version="1.0"?><B><rule-result><result>pass</result></rule-result></B>\n' \
+        >"$PRIMOUS_TEST_USG_DIR/usg-results-oud.xml"
+    touch -d "2020-01-01" "$PRIMOUS_TEST_USG_DIR/usg-results-oud.xml"
     touch "$MOCK_STATE/audit_error"
     run_bootstrap --audit-only
     [ "$status" -eq 1 ]
