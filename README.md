@@ -51,6 +51,30 @@ Vóór de updates controleert het script Ubuntu en Ubuntu Pro, koppelt zo nodig 
   pas het aan en gebruik `--tailoring tailor.xml`.
 - Na de hardening is een herstart nodig.
 
+## Testen
+
+Er zijn drie lagen; alle drie draaien automatisch bij elke pull request.
+
+| Laag | Wat | Lokaal |
+|---|---|---|
+| Statisch | ShellCheck en shfmt (opmaak volgens `.editorconfig`) | `shellcheck bootstrap.sh tests/mocks/* tests/*.bash tests/*.bats` en `shfmt -d bootstrap.sh tests/mocks/* tests/*.bash` |
+| Unittests | `tests/bootstrap.bats` met nep-commando's uit `tests/mocks/`; er wordt nooit echt apt, pro, usg of sudo aangeroepen | `bats tests/` |
+| Integratie | `bootstrap.sh --skip-cis` op een echte Ubuntu 24.04-VM van GitHub Actions | niet nodig |
+
+Installeren op Ubuntu: `sudo apt install shellcheck shfmt bats`.
+
+**CIS-integratietest (handmatig).** De workflow *Integratie CIS (Ubuntu Pro)* koppelt een
+GitHub-runner tijdelijk aan Ubuntu Pro, draait `--audit-only` of de volledige hardening,
+bewaart het USG-rapport 7 dagen als artifact en ontkoppelt daarna altijd. Vereist het
+repository-secret `PRO_TOKEN`.
+
+**Testhaken.** `bootstrap.sh` kent een paar omgevingsvariabelen die met `PRIMOUS_TEST_`
+beginnen. Die zijn alleen voor de unittests; `sudo` wist ze, dus bij normaal gebruik
+hebben ze geen effect.
+
+**Acceptatie.** Voor een release: op je eigen machine eerst `--audit-only`, dan met een
+snapshot de volledige run, herstarten en je dagelijkse werk controleren.
+
 ## Werkwijze
 
 - `main` bevat alleen geteste, werkende scripts.

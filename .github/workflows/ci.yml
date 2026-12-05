@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # --- Laag 1: statische controle ---------------------------------------------
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: ShellCheck op scripts, tests en mocks
+        run: |
+          mapfile -t files < <(git ls-files '*.sh' '*.bash' '*.bats' 'tests/mocks/*')
+          shellcheck --version
+          shellcheck "${files[@]}"
+
+  shfmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: shfmt installeren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shfmt
+      - name: Opmaak controleren (instellingen uit .editorconfig)
+        run: |
+          mapfile -t files < <(git ls-files '*.sh' '*.bash' 'tests/mocks/*')
+          shfmt --version
+          shfmt -d "${files[@]}"
+
+  # --- Laag 2: unittests --------------------------------------------------------
+  bats:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: bats installeren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+      - name: Unittests
+        run: bats --print-output-on-failure tests/
+
+  # --- Laag 3: integratietest op een echte Ubuntu 24.04-VM ----------------------
+  integration:
+    needs: [shellcheck, shfmt, bats]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: --help en --version zonder root
+        run: |
+          ./bootstrap.sh --help
+          ./bootstrap.sh --version
+      - name: Volledige apt-route (--skip-cis)
+        run: sudo ./bootstrap.sh --skip-cis
+      - name: Tweede run moet ook slagen (idempotent)
+        run: sudo ./bootstrap.sh --skip-cis
+      - name: Zonder terminal en zonder Pro moet CIS netjes stoppen
+        run: |
+          if sudo ./bootstrap.sh --yes </dev/null; then
+            echo "::error::bootstrap.sh had moeten stoppen"
+            exit 1
+          fi

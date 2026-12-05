@@ -14,6 +14,7 @@ en het project gebruikt [Semantic Versioning](https://semver.org/lang/nl/).
 - MIT-licentie.
 - GitHub Actions: ShellCheck, Commitlint (PR-titels) en automatische releases bij een tag.
 - Dependabot voor GitHub Actions, PR-template en `.editorconfig`.
+- Tests in drie lagen: ShellCheck en shfmt, unittests met bats (`tests/`) en een integratietest op een Ubuntu 24.04-runner; handmatige CIS-integratietest met Ubuntu Pro.
 
 ## [0.1.0] - 2026-12-05
 
