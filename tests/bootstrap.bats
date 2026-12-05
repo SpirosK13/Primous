@@ -1,0 +1,273 @@
+#!/usr/bin/env bats
+# Unittests voor bootstrap.sh. Alle systeemcommando's zijn nep (tests/mocks).
+
+load test_helper
+
+OPTS="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+APT_UPDATE="apt-get update"
+APT_UPGRADE="apt-get $OPTS upgrade"
+APT_DIST="apt-get $OPTS dist-upgrade"
+APT_AUTOREMOVE="apt-get -y autoremove --purge"
+APT_USG="apt-get $OPTS install usg"
+USG_FIX="usg fix cis_level1_workstation"
+USG_AUDIT="usg audit cis_level1_workstation"
+
+setup() { setup_sandbox; }
+teardown() {
+    if [[ -z "${BATS_TEST_COMPLETED:-}" ]]; then
+        show_calls
+    fi
+}
+
+# --- Opties -----------------------------------------------------------------
+
+@test "--help toont de opties en voert niets uit" {
+    run_bootstrap --help
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"--skip-cis"* ]]
+    [[ "$output" == *"--pro-token-file FILE"* ]]
+    [ ! -s "$MOCK_LOG" ]
+}
+
+@test "--version toont de inhoud van VERSION" {
+    run_bootstrap --version
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(cat "$ROOT/VERSION")" ]
+}
+
+@test "onbekende optie geeft exitcode 2" {
+    run_bootstrap --bestaat-niet
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"Onbekende optie: --bestaat-niet"* ]]
+    [ ! -s "$MOCK_LOG" ]
+}
+
+@test "--tailoring zonder bestaand bestand geeft exitcode 2" {
+    run_bootstrap --tailoring /bestaat/niet.xml
+    [ "$status" -eq 2 ]
+    [ ! -s "$MOCK_LOG" ]
+}
+
+@test "--pro-token-file zonder argument geeft exitcode 2" {
+    run_bootstrap --pro-token-file
+    [ "$status" -eq 2 ]
+}
+
+# --- Alleen updates ---------------------------------------------------------
+
+@test "--skip-cis: apt-stappen in de juiste volgorde, geen pro of usg" {
+    run_bootstrap --skip-cis
+    [ "$status" -eq 0 ]
+    called_before "$APT_UPDATE" "$APT_UPGRADE"
+    called_before "$APT_UPGRADE" "$APT_DIST"
+    called_before "$APT_DIST" "$APT_AUTOREMOVE"
+    not_called_prefix "pro"
+    not_called_prefix "usg"
+    [[ "$output" != *"herstart"* ]]
+}
+
+@test "herstartmelding als reboot-required bestaat" {
+    touch "$PRIMOUS_TEST_REBOOT_REQUIRED"
+    run_bootstrap --skip-cis
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"herstart is nodig"* ]]
+}
+
+# --- Voorbereiding: controles vóór de updates -------------------------------
+
+@test "geen Ubuntu: stopt vóór de updates" {
+    printf 'ID=debian\n' >"$PRIMOUS_TEST_OS_RELEASE"
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"alleen beschikbaar voor Ubuntu (gevonden: debian)"* ]]
+    no_apt_calls
+}
+
+@test "pro ontbreekt: stopt vóór de updates" {
+    rm "$BIN/pro"
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"'pro' ontbreekt"* ]]
+    no_apt_calls
+}
+
+@test "niet gekoppeld en geen terminal: stopt vóór de updates" {
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"niet aan Ubuntu Pro gekoppeld"* ]]
+    [[ "$output" == *"--pro-token-file"* ]]
+    no_apt_calls
+}
+
+@test "geen terminal en geen --yes: stopt vóór de updates" {
+    pro_attached
+    run_bootstrap
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"vraagt om bevestiging"* ]]
+    no_apt_calls
+}
+
+# --- Koppelen met Ubuntu Pro ------------------------------------------------
+
+@test "--pro-token-file: koppelt via attach-config met rechten 600" {
+    printf '  GEHEIM-TOKEN-123 \n' >"$BATS_TEST_TMPDIR/token"
+    run_bootstrap --pro-token-file "$BATS_TEST_TMPDIR/token" --audit-only
+    [ "$status" -eq 0 ]
+    called_prefix "pro attach --attach-config "
+    [ "$(cat "$MOCK_STATE/attach_config")" = "token: 'GEHEIM-TOKEN-123'" ]
+    [ "$(cat "$MOCK_STATE/attach_config_mode")" = "600" ]
+}
+
+@test "--pro-token-file: token staat nooit in een aanroep of in de uitvoer" {
+    printf 'GEHEIM-TOKEN-123\n' >"$BATS_TEST_TMPDIR/token"
+    run_bootstrap --pro-token-file "$BATS_TEST_TMPDIR/token" --audit-only
+    [ "$status" -eq 0 ]
+    not_in_file "GEHEIM-TOKEN-123" "$MOCK_LOG"
+    [[ "$output" != *"GEHEIM-TOKEN-123"* ]]
+}
+
+@test "--pro-token-file: tijdelijk configbestand wordt opgeruimd" {
+    printf 'GEHEIM-TOKEN-123\n' >"$BATS_TEST_TMPDIR/token"
+    run_bootstrap --pro-token-file "$BATS_TEST_TMPDIR/token" --audit-only
+    [ "$status" -eq 0 ]
+    [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "koppelen met tokenbestand mislukt: stopt vóór de updates" {
+    touch "$MOCK_STATE/attach_fails"
+    printf 'FOUT-TOKEN\n' >"$BATS_TEST_TMPDIR/token"
+    run_bootstrap --pro-token-file "$BATS_TEST_TMPDIR/token" --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Koppelen met Ubuntu Pro is niet gelukt"* ]]
+    no_apt_calls
+    [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "al gekoppeld: geen pro attach" {
+    pro_attached
+    run_bootstrap --audit-only
+    [ "$status" -eq 0 ]
+    not_called_prefix "pro attach"
+    [[ "$output" == *"Ubuntu Pro: gekoppeld"* ]]
+}
+
+@test "interactief: koppelen via de browser mislukt: stopt vóór de updates" {
+    touch "$MOCK_STATE/attach_fails"
+    run_bootstrap_tty $'1'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Koppelen met Ubuntu Pro is niet gelukt"* ]]
+    no_apt_calls
+}
+
+@test "interactief: leeg token wordt geweigerd" {
+    run_bootstrap_tty $'2\n'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Leeg Ubuntu Pro-token"* ]]
+    no_apt_calls
+}
+
+# --- Interactief ------------------------------------------------------------
+
+@test "interactief keuze 1: koppelen via de browser (pro attach zonder token)" {
+    run_bootstrap_tty $'1\nj'
+    [ "$status" -eq 0 ]
+    called "pro attach"
+    called "$USG_FIX"
+}
+
+@test "interactief keuze 2: token invoeren, niet zichtbaar in uitvoer" {
+    run_bootstrap_tty $'2\nGETYPT-TOKEN\nj'
+    [ "$status" -eq 0 ]
+    [ "$(cat "$MOCK_STATE/attach_config")" = "token: 'GETYPT-TOKEN'" ]
+    [[ "$output" != *"GETYPT-TOKEN"* ]]
+    called "$USG_FIX"
+}
+
+@test "interactief keuze 3: CIS overslaan, updates wel" {
+    run_bootstrap_tty $'3'
+    [ "$status" -eq 0 ]
+    called "$APT_DIST"
+    not_called_prefix "pro attach"
+    not_called_prefix "usg"
+}
+
+@test "interactief keuze 4: stoppen zonder updates" {
+    run_bootstrap_tty $'4'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Gestopt."* ]]
+    no_apt_calls
+}
+
+@test "interactief: bevestiging 'n' slaat CIS over, updates wel" {
+    pro_attached
+    run_bootstrap_tty $'n'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"overgeslagen op verzoek"* ]]
+    called "$APT_DIST"
+    not_called_prefix "usg"
+}
+
+@test "interactief: bevestiging gebeurt vóór de updates" {
+    pro_attached
+    run_bootstrap_tty $'j'
+    [ "$status" -eq 0 ]
+    # read -p toont de vraag alleen bij een echte terminal; de waarschuwing wel.
+    [[ "$output" == *"wijzigt systeembrede instellingen"* ]]
+    called_before "$APT_AUTOREMOVE" "$USG_FIX"
+}
+
+# --- CIS met USG ------------------------------------------------------------
+
+@test "--yes: usg inschakelen, installeren, fix en audit na de updates" {
+    pro_attached
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    called "pro enable usg --assume-yes"
+    called_before "$APT_AUTOREMOVE" "pro enable usg --assume-yes"
+    called_before "pro enable usg --assume-yes" "$APT_USG"
+    called_before "$APT_USG" "$USG_FIX"
+    called_before "$USG_FIX" "$USG_AUDIT"
+    [[ "$output" == *"herstart is nodig"* ]]
+}
+
+@test "usg al ingeschakeld: geen pro enable" {
+    pro_attached
+    usg_enabled
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    not_called_prefix "pro enable"
+    called "$USG_FIX"
+}
+
+@test "--audit-only: geen usg fix en geen herstartmelding" {
+    pro_attached
+    run_bootstrap --audit-only
+    [ "$status" -eq 0 ]
+    not_called_prefix "usg fix"
+    called "$USG_AUDIT"
+    [[ "$output" != *"herstart"* ]]
+}
+
+@test "--tailoring: usg krijgt het tailoringbestand" {
+    pro_attached
+    touch "$BATS_TEST_TMPDIR/tailor.xml"
+    run_bootstrap --yes --tailoring "$BATS_TEST_TMPDIR/tailor.xml"
+    [ "$status" -eq 0 ]
+    called "usg fix --tailoring-file $BATS_TEST_TMPDIR/tailor.xml"
+    called "usg audit --tailoring-file $BATS_TEST_TMPDIR/tailor.xml"
+}
+
+@test "audit met niet-geslaagde regels: waarschuwing, exitcode 0" {
+    pro_attached
+    touch "$MOCK_STATE/audit_fails"
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd"* ]]
+}
+
+@test "sudo wordt nooit aangeroepen in de tests" {
+    pro_attached
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    not_called_prefix "sudo"
+}

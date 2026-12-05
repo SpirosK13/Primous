@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Nep-'usg' voor de unittests: legt de aanroep vast; 'audit' kan falen.
+printf 'usg %s\n' "$*" >>"$MOCK_LOG"
+if [[ "${1:-}" == "audit" && -f "$MOCK_STATE/audit_fails" ]]; then
+    exit 1
+fi

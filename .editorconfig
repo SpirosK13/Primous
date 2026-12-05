@@ -10,3 +10,9 @@ indent_size = 4
 
 [*.{yml,yaml,md}]
 indent_size = 2
+
+# shfmt leest deze instellingen
+[{*.sh,*.bash,tests/mocks/*}]
+indent_style = space
+indent_size = 4
+switch_case_indent = true
