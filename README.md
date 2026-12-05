@@ -6,13 +6,45 @@ Scripts om een Linux-systeem (Debian/Ubuntu) op te zetten en bij te werken.
 
 | Script | Wat het doet |
 |---|---|
-| `bootstrap.sh` | Werkt het systeem bij: `apt update`, `upgrade`, `dist-upgrade` en `autoremove --purge`. Vraagt zelf om sudo en meldt of een herstart nodig is. |
+| `bootstrap.sh` | Werkt het systeem bij (`apt update`, `upgrade`, `dist-upgrade`, `autoremove --purge`) en past daarna CIS Level 1 Workstation toe via de Ubuntu Security Guide. Vraagt zelf om sudo en meldt of een herstart nodig is. |
 
 ## Gebruik
 
 ```bash
-./bootstrap.sh
+./bootstrap.sh                 # updates + CIS Level 1 Workstation (vraagt bevestiging)
+./bootstrap.sh --audit-only    # updates + alleen CIS-controle, niets wijzigen
+./bootstrap.sh --skip-cis      # alleen updates
+./bootstrap.sh --yes           # zonder bevestiging (bijv. bij automatisering)
+./bootstrap.sh --tailoring tailor.xml   # CIS met eigen keuze van regels
+./bootstrap.sh --help
 ```
+
+## CIS Level 1 Workstation
+
+De hardening gebruikt de officiële route van Canonical: de
+[Ubuntu Security Guide (USG)](https://ubuntu.com/security/certifications/docs/usg),
+onderdeel van Ubuntu Pro.
+
+**Vereisten**
+
+- Ubuntu LTS (gemaakt voor 24.04)
+- Het systeem is gekoppeld aan Ubuntu Pro (`sudo pro attach <token>`; gratis voor persoonlijk gebruik op maximaal 5 machines)
+
+**Wat het script doet**
+
+1. `pro enable usg` (als dat nog niet aan staat)
+2. `apt install usg`
+3. `usg fix cis_level1_workstation`
+4. `usg audit cis_level1_workstation`; het rapport staat daarna in `/var/lib/usg/`
+
+**Let op**
+
+- `usg fix` wijzigt systeembrede instellingen (o.a. firewall, SSH, wachtwoordbeleid, auditd, kernelparameters) en heeft geen 'ongedaan maken'. Maak eerst een back-up of snapshot en test bij voorkeur eerst in een VM.
+- Begin met `--audit-only` om te zien wat er zou veranderen.
+- Wil je regels uitzetten, maak dan een tailoringbestand:
+  `sudo usg generate-tailoring cis_level1_workstation tailor.xml`,
+  pas het aan en gebruik `--tailoring tailor.xml`.
+- Na de hardening is een herstart nodig.
 
 ## Werkwijze
 
