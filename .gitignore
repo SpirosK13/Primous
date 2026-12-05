@@ -4,3 +4,7 @@
 *.swp
 *~
 .DS_Store
+
+# Ubuntu Pro-tokens
+*.pro-token
+.pro-token

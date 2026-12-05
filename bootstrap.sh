@@ -8,6 +8,7 @@
 #   --skip-cis            Alleen apt-updates, geen CIS-hardening
 #   --audit-only          CIS alleen controleren (usg audit), niets wijzigen
 #   --tailoring FILE      USG-tailoringbestand gebruiken (regels aan/uit zetten)
+#   --pro-token-file FILE Ubuntu Pro koppelen met het token uit FILE
 #   -y, --yes             Niet om bevestiging vragen voor de CIS-hardening
 #   -V, --version         Versie tonen
 #   -h, --help            Deze hulp tonen
@@ -17,7 +18,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CIS_PROFILE="cis_level1_workstation"
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
 version() {
     if [[ -f "$SCRIPT_DIR/VERSION" ]]; then
@@ -32,18 +33,23 @@ SKIP_CIS=0
 AUDIT_ONLY=0
 ASSUME_YES=0
 TAILORING=""
-ORIG_ARGS=("$@")
+PRO_TOKEN_FILE=""
 CIS_APPLIED=0
+ORIG_ARGS=("$@")
+
+need_file() {
+    [[ $# -ge 2 ]] || { echo "Fout: $1 verwacht een bestand." >&2; exit 2; }
+    [[ -f "$2" ]] || { echo "Fout: $2 bestaat niet." >&2; exit 2; }
+}
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-cis)   SKIP_CIS=1 ;;
         --audit-only) AUDIT_ONLY=1 ;;
         --tailoring)
-            [[ $# -ge 2 ]] || { echo "Fout: --tailoring verwacht een bestand." >&2; exit 2; }
-            TAILORING="$(realpath -- "$2")"
-            [[ -f "$TAILORING" ]] || { echo "Fout: $TAILORING bestaat niet." >&2; exit 2; }
-            shift ;;
+            need_file "$@"; TAILORING="$(realpath -- "$2")"; shift ;;
+        --pro-token-file)
+            need_file "$@"; PRO_TOKEN_FILE="$(realpath -- "$2")"; shift ;;
         -y|--yes)     ASSUME_YES=1 ;;
         -V|--version) version; exit 0 ;;
         -h|--help)    usage; exit 0 ;;
@@ -64,7 +70,98 @@ step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31mFout: %s\033[0m\n' "$*" >&2; exit 1; }
 
+# --- Hulpfuncties voor Ubuntu Pro --------------------------------------------
+pro_json() { pro status --format json; }
+
+pro_attached() {
+    pro_json | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("attached") else 1)'
+}
+
+usg_status() {
+    pro_json | python3 -c '
+import json, sys
+for s in json.load(sys.stdin).get("services", []):
+    if s.get("name") == "usg":
+        print(s.get("status", "")); break'
+}
+
+# Koppelt met een token zonder dat het token op de opdrachtregel (ps) verschijnt.
+pro_attach_with_token() {
+    local token="$1" cfg
+    [[ -n "$token" ]] || die "Leeg Ubuntu Pro-token."
+    cfg="$(umask 077 && mktemp)"
+    # shellcheck disable=SC2064
+    trap "rm -f '$cfg'" EXIT
+    printf "token: '%s'\n" "$token" > "$cfg"
+    pro attach --attach-config "$cfg"
+    rm -f "$cfg"
+    trap - EXIT
+}
+
+# Zorgt dat het systeem aan Ubuntu Pro gekoppeld is. Geeft 1 terug als de
+# gebruiker ervoor kiest CIS over te slaan.
+ensure_pro_attached() {
+    pro_attached && { echo "Ubuntu Pro: gekoppeld"; return 0; }
+
+    if [[ -n "$PRO_TOKEN_FILE" ]]; then
+        echo "Ubuntu Pro koppelen met token uit $PRO_TOKEN_FILE"
+        pro_attach_with_token "$(tr -d '[:space:]' < "$PRO_TOKEN_FILE")"
+        return 0
+    fi
+
+    [[ -t 0 ]] || die "Dit systeem is niet aan Ubuntu Pro gekoppeld. Gebruik --pro-token-file FILE, koppel eerst met 'sudo pro attach', of gebruik --skip-cis."
+
+    warn "Dit systeem is niet aan Ubuntu Pro gekoppeld; dat is nodig voor USG."
+    echo "Ubuntu Pro is gratis voor persoonlijk gebruik op maximaal 5 machines."
+    echo
+    echo "  1) Koppelen via de browser (je krijgt een code voor ubuntu.com/pro/attach)"
+    echo "  2) Koppelen met een token (van ubuntu.com/pro/dashboard)"
+    echo "  3) CIS overslaan, alleen updates uitvoeren"
+    echo "  4) Stoppen"
+    local choice token
+    read -r -p "Keuze [1-4]: " choice
+    case "$choice" in
+        1) pro attach ;;
+        2) read -r -s -p "Token (wordt niet getoond): " token; echo
+           pro_attach_with_token "$token" ;;
+        3) return 1 ;;
+        *) echo "Gestopt."; exit 0 ;;
+    esac
+    pro_attached || die "Koppelen met Ubuntu Pro is niet gelukt."
+}
+
+confirm_cis() {
+    [[ $ASSUME_YES -eq 1 || $AUDIT_ONLY -eq 1 ]] && return 0
+    if [[ ! -t 0 ]]; then
+        die "CIS-hardening vraagt om bevestiging. Gebruik --yes, --audit-only of --skip-cis."
+    fi
+    warn "Let op: 'usg fix $CIS_PROFILE' wijzigt systeembrede instellingen"
+    warn "(o.a. firewall, SSH, wachtwoordbeleid, auditd, kernelparameters)."
+    warn "Er is geen automatische 'ongedaan maken'. Maak eerst een back-up of snapshot."
+    local answer
+    read -r -p "Doorgaan met CIS Level 1 Workstation? [j/N] " answer
+    [[ "$answer" =~ ^[jJyY]$ ]]
+}
+
 echo "primous bootstrap $(version)"
+
+# --- 0. Voorbereiding CIS: alles controleren en vragen vóór de updates -------
+if [[ $SKIP_CIS -eq 0 ]]; then
+    step "Voorbereiding CIS Level 1 Workstation"
+
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    [[ "${ID:-}" == "ubuntu" ]] || die "USG is alleen beschikbaar voor Ubuntu (gevonden: ${ID:-onbekend}). Gebruik --skip-cis."
+    command -v pro >/dev/null || die "Het commando 'pro' ontbreekt (pakket ubuntu-pro-client). Gebruik --skip-cis."
+
+    if ! ensure_pro_attached; then
+        warn "CIS-hardening wordt overgeslagen."
+        SKIP_CIS=1
+    elif ! confirm_cis; then
+        warn "CIS-hardening wordt overgeslagen op verzoek."
+        SKIP_CIS=1
+    fi
+fi
 
 # --- 1. Systeem bijwerken ----------------------------------------------------
 step "Pakketlijsten bijwerken (apt update)"
@@ -80,72 +177,35 @@ step "Overbodige pakketten verwijderen (apt autoremove)"
 apt-get -y autoremove --purge
 
 # --- 2. CIS Level 1 Workstation via Ubuntu Security Guide --------------------
-pro_json() { pro status --format json; }
-
-pro_attached() {
-    pro_json | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("attached") else 1)'
-}
-
-usg_status() {
-    pro_json | python3 -c '
-import json, sys
-for s in json.load(sys.stdin).get("services", []):
-    if s.get("name") == "usg":
-        print(s.get("status", "")); break'
-}
-
-confirm_cis() {
-    [[ $ASSUME_YES -eq 1 || $AUDIT_ONLY -eq 1 ]] && return 0
-    if [[ ! -t 0 ]]; then
-        die "CIS-hardening vraagt om bevestiging. Gebruik --yes, --audit-only of --skip-cis."
-    fi
-    warn "Let op: 'usg fix $CIS_PROFILE' wijzigt systeembrede instellingen"
-    warn "(o.a. firewall, SSH, wachtwoordbeleid, auditd, kernelparameters)."
-    warn "Er is geen automatische 'ongedaan maken'. Maak eerst een back-up of snapshot."
-    read -r -p "Doorgaan met CIS Level 1 Workstation? [j/N] " answer
-    [[ "$answer" =~ ^[jJyY]$ ]]
-}
-
 if [[ $SKIP_CIS -eq 1 ]]; then
-    step "CIS-hardening overgeslagen (--skip-cis)"
+    step "CIS-hardening overgeslagen"
 else
     step "CIS Level 1 Workstation (Ubuntu Security Guide)"
 
-    # shellcheck source=/dev/null
-    . /etc/os-release
-    [[ "${ID:-}" == "ubuntu" ]] || die "USG is alleen beschikbaar voor Ubuntu (gevonden: ${ID:-onbekend})."
-    command -v pro >/dev/null || die "Het commando 'pro' ontbreekt (pakket ubuntu-pro-client)."
-    pro_attached || die "Dit systeem is niet aan Ubuntu Pro gekoppeld. Koppel eerst met: sudo pro attach <token>"
-
-    if confirm_cis; then
-        if [[ "$(usg_status)" != "enabled" ]]; then
-            echo "USG-dienst inschakelen (pro enable usg)"
-            pro enable usg --assume-yes
-        fi
-
-        echo "USG installeren of bijwerken"
-        apt-get "${APT_OPTS[@]}" install usg
-
-        USG_ARGS=()
-        if [[ -n "$TAILORING" ]]; then
-            echo "Tailoringbestand: $TAILORING"
-            USG_ARGS=(--tailoring-file "$TAILORING")
-        else
-            USG_ARGS=("$CIS_PROFILE")
-        fi
-
-        if [[ $AUDIT_ONLY -eq 0 ]]; then
-            echo "Hardening toepassen (usg fix)"
-            usg fix "${USG_ARGS[@]}"
-            CIS_APPLIED=1
-        fi
-
-        echo "Controle uitvoeren (usg audit)"
-        # Een audit met niet-geslaagde regels geeft een foutcode; dat is geen fout van het script.
-        usg audit "${USG_ARGS[@]}" || warn "Niet alle CIS-regels zijn geslaagd; zie het rapport hierboven."
-    else
-        warn "CIS-hardening overgeslagen op verzoek."
+    if [[ "$(usg_status)" != "enabled" ]]; then
+        echo "USG-dienst inschakelen (pro enable usg)"
+        pro enable usg --assume-yes
     fi
+
+    echo "USG installeren of bijwerken"
+    apt-get "${APT_OPTS[@]}" install usg
+
+    if [[ -n "$TAILORING" ]]; then
+        echo "Tailoringbestand: $TAILORING"
+        USG_ARGS=(--tailoring-file "$TAILORING")
+    else
+        USG_ARGS=("$CIS_PROFILE")
+    fi
+
+    if [[ $AUDIT_ONLY -eq 0 ]]; then
+        echo "Hardening toepassen (usg fix)"
+        usg fix "${USG_ARGS[@]}"
+        CIS_APPLIED=1
+    fi
+
+    echo "Controle uitvoeren (usg audit)"
+    # Een audit met niet-geslaagde regels geeft een foutcode; dat is geen fout van het script.
+    usg audit "${USG_ARGS[@]}" || warn "Niet alle CIS-regels zijn geslaagd; zie het rapport hierboven."
 fi
 
 # --- Afronden ----------------------------------------------------------------

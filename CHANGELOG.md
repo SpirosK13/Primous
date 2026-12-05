@@ -10,6 +10,7 @@ en het project gebruikt [Semantic Versioning](https://semver.org/lang/nl/).
 ### Added
 - `bootstrap.sh`: CIS Level 1 Workstation via de Ubuntu Security Guide (`usg fix` en `usg audit`), met bevestiging vooraf.
 - `bootstrap.sh`: opties `--skip-cis`, `--audit-only`, `--tailoring`, `--yes`, `--version` en `--help`.
+- `bootstrap.sh`: helpt bij het koppelen aan Ubuntu Pro (via de browser, met een token of met `--pro-token-file`); controles en vragen gebeuren vóór de updates.
 - MIT-licentie.
 - GitHub Actions: ShellCheck, Commitlint (PR-titels) en automatische releases bij een tag.
 - Dependabot voor GitHub Actions, PR-template en `.editorconfig`.

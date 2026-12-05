@@ -16,6 +16,7 @@ Scripts om een Linux-systeem (Debian/Ubuntu) op te zetten en bij te werken.
 ./bootstrap.sh --skip-cis      # alleen updates
 ./bootstrap.sh --yes           # zonder bevestiging (bijv. bij automatisering)
 ./bootstrap.sh --tailoring tailor.xml   # CIS met eigen keuze van regels
+./bootstrap.sh --pro-token-file ~/.pro-token   # Ubuntu Pro koppelen zonder vragen
 ./bootstrap.sh --help
 ```
 
@@ -28,9 +29,13 @@ onderdeel van Ubuntu Pro.
 **Vereisten**
 
 - Ubuntu LTS (gemaakt voor 24.04)
-- Het systeem is gekoppeld aan Ubuntu Pro (`sudo pro attach <token>`; gratis voor persoonlijk gebruik op maximaal 5 machines)
+- Ubuntu Pro (gratis voor persoonlijk gebruik op maximaal 5 machines). Is het systeem nog niet gekoppeld, dan helpt het script daarbij:
+  - interactief: kiezen tussen koppelen via de browser (code voor ubuntu.com/pro/attach) of een token invoeren (wordt niet getoond);
+  - automatisch: `--pro-token-file FILE` met alleen het token erin. Bewaar dat bestand buiten deze repository en met rechten `600`.
 
 **Wat het script doet**
+
+Vóór de updates controleert het script Ubuntu en Ubuntu Pro, koppelt zo nodig en vraagt om bevestiging. Daarna, na de updates:
 
 1. `pro enable usg` (als dat nog niet aan staat)
 2. `apt install usg`
