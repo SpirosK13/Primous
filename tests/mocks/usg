@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
-# Nep-'usg' voor de unittests: legt de aanroep vast; 'audit' kan falen.
+# Nep-'usg' voor de unittests. Toestand in $MOCK_STATE:
+#   audit_fails     audit uitgevoerd, niet alle regels geslaagd (code 1, wel rapport)
+#   audit_error     audit niet uitgevoerd (code 1, geen rapport)
+#   audit_no_report code 0, maar geen rapport
+#   fix_fails       usg fix mislukt (code 3)
 printf 'usg %s\n' "$*" >>"$MOCK_LOG"
-if [[ "${1:-}" == "audit" && -f "$MOCK_STATE/audit_fails" ]]; then
-    exit 1
+if [[ "${1:-}" == "fix" && -f "$MOCK_STATE/fix_fails" ]]; then
+    exit 3
+fi
+if [[ "${1:-}" == "audit" ]]; then
+    if [[ -f "$MOCK_STATE/audit_error" ]]; then
+        echo "usg: fout bij uitvoeren" >&2
+        exit 1
+    fi
+    if [[ ! -f "$MOCK_STATE/audit_no_report" ]]; then
+        touch "$PRIMOUS_TEST_USG_DIR/usg-report-test.html" "$PRIMOUS_TEST_USG_DIR/usg-results-test.xml"
+    fi
+    if [[ -f "$MOCK_STATE/audit_fails" ]]; then
+        exit 1
+    fi
 fi

@@ -6,7 +6,8 @@
 #
 # Opties:
 #   --skip-cis            Alleen apt-updates, geen CIS-hardening
-#   --audit-only          CIS alleen controleren (usg audit), niets wijzigen
+#   --audit-only          Geen hardening: 'usg fix' overslaan, alleen 'usg audit'.
+#                         Updates en USG-installatie gebeuren wel.
 #   --tailoring FILE      USG-tailoringbestand gebruiken (regels aan/uit zetten)
 #   --pro-token-file FILE Ubuntu Pro koppelen met het token uit FILE
 #   -y, --yes             Niet om bevestiging vragen voor de CIS-hardening
@@ -17,14 +18,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CIS_PROFILE="cis_level1_workstation"
+# Ubuntu-versies waarvoor USG het profiel cis_level1_workstation levert.
+SUPPORTED_UBUNTU=("20.04" "22.04" "24.04")
 
 # Testhaken: alleen voor de unittests in tests/. sudo wist deze variabelen,
 # dus bij normaal gebruik hebben ze geen effect.
 OS_RELEASE_FILE="${PRIMOUS_TEST_OS_RELEASE:-/etc/os-release}"
 REBOOT_REQUIRED_FILE="${PRIMOUS_TEST_REBOOT_REQUIRED:-/var/run/reboot-required}"
+USG_RESULTS_DIR="${PRIMOUS_TEST_USG_DIR:-/var/lib/usg}"
 is_tty() { [[ -n "${PRIMOUS_TEST_TTY:-}" || -t 0 ]]; }
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
 
 version() {
     if [[ -f "$SCRIPT_DIR/VERSION" ]]; then
@@ -143,6 +147,7 @@ ensure_pro_attached() {
     if [[ -n "$PRO_TOKEN_FILE" ]]; then
         echo "Ubuntu Pro koppelen met token uit $PRO_TOKEN_FILE"
         pro_attach_with_token "$(tr -d '[:space:]' <"$PRO_TOKEN_FILE")"
+        pro_attached || die "Koppelen met Ubuntu Pro is niet gelukt."
         return 0
     fi
 
@@ -173,6 +178,39 @@ ensure_pro_attached() {
     pro_attached || die "Koppelen met Ubuntu Pro is niet gelukt."
 }
 
+ubuntu_supported() {
+    local v
+    for v in "${SUPPORTED_UBUNTU[@]}"; do
+        [[ "$1" == "$v" ]] && return 0
+    done
+    return 1
+}
+
+# Voert usg audit uit en onderscheidt twee soorten mislukking:
+# - de audit is uitgevoerd, maar niet alle regels slagen: waarschuwing;
+# - de audit kon niet worden uitgevoerd (geen nieuw rapport): fatale fout.
+# De exitcodes van usg audit zijn niet gedocumenteerd; daarom bepaalt het
+# nieuwe rapport in $USG_RESULTS_DIR of de audit echt is uitgevoerd.
+run_usg_audit() {
+    local marker rc=0 reports
+    marker="$(mktemp)"
+    usg audit "$@" || rc=$?
+    reports="$(find "$USG_RESULTS_DIR" -maxdepth 1 -type f \( -name '*.html' -o -name '*.xml' \) -newer "$marker" 2>/dev/null || true)"
+    rm -f "$marker"
+
+    if [[ -z "$reports" ]]; then
+        die "usg audit heeft geen nieuw rapport gemaakt in $USG_RESULTS_DIR (exitcode $rc); de audit is niet uitgevoerd."
+    fi
+    echo "Rapport:"
+    local report
+    while IFS= read -r report; do
+        echo "  $report"
+    done <<<"$reports"
+    if [[ $rc -ne 0 ]]; then
+        warn "Niet alle CIS-regels zijn geslaagd (exitcode $rc); zie het rapport."
+    fi
+}
+
 confirm_cis() {
     [[ $ASSUME_YES -eq 1 || $AUDIT_ONLY -eq 1 ]] && return 0
     if ! is_tty; then
@@ -195,6 +233,8 @@ if [[ $SKIP_CIS -eq 0 ]]; then
     # shellcheck source=/dev/null
     . "$OS_RELEASE_FILE"
     [[ "${ID:-}" == "ubuntu" ]] || die "USG is alleen beschikbaar voor Ubuntu (gevonden: ${ID:-onbekend}). Gebruik --skip-cis."
+    ubuntu_supported "${VERSION_ID:-}" ||
+        die "Ubuntu ${VERSION_ID:-onbekend} wordt niet ondersteund voor $CIS_PROFILE (wel: ${SUPPORTED_UBUNTU[*]}). Gebruik --skip-cis."
     command -v pro >/dev/null || die "Het commando 'pro' ontbreekt (pakket ubuntu-pro-client). Gebruik --skip-cis."
 
     if ! ensure_pro_attached; then
@@ -247,8 +287,7 @@ else
     fi
 
     echo "Controle uitvoeren (usg audit)"
-    # Een audit met niet-geslaagde regels geeft een foutcode; dat is geen fout van het script.
-    usg audit "${USG_ARGS[@]}" || warn "Niet alle CIS-regels zijn geslaagd; zie het rapport hierboven."
+    run_usg_audit "${USG_ARGS[@]}"
 fi
 
 # --- Afronden ----------------------------------------------------------------

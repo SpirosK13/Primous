@@ -20,7 +20,8 @@ case "${1:-}" in
             cp "$3" "$MOCK_STATE/attach_config"
             stat -c '%a' "$3" >"$MOCK_STATE/attach_config_mode"
         fi
-        touch "$MOCK_STATE/attached"
+        # attach_noop: pro attach meldt succes, maar koppelt niet.
+        [[ -f "$MOCK_STATE/attach_noop" ]] || touch "$MOCK_STATE/attached"
         ;;
     enable)
         touch "$MOCK_STATE/usg_enabled"

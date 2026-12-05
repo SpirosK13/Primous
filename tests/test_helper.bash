@@ -12,7 +12,7 @@ setup_sandbox() {
     BIN="$BATS_TEST_TMPDIR/bin"
     mkdir -p "$BIN"
     local tool mock
-    for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch; do
+    for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch find; do
         ln -s "$(command -v "$tool")" "$BIN/$tool"
     done
     for mock in "$ROOT"/tests/mocks/*; do
@@ -28,6 +28,8 @@ setup_sandbox() {
     export PRIMOUS_TEST_NO_SUDO=1
     export PRIMOUS_TEST_OS_RELEASE="$BATS_TEST_TMPDIR/os-release"
     export PRIMOUS_TEST_REBOOT_REQUIRED="$BATS_TEST_TMPDIR/reboot-required"
+    export PRIMOUS_TEST_USG_DIR="$BATS_TEST_TMPDIR/usg"
+    mkdir -p "$PRIMOUS_TEST_USG_DIR"
     unset PRIMOUS_TEST_TTY
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$PRIMOUS_TEST_OS_RELEASE"
 }

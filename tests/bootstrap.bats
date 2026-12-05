@@ -26,6 +26,7 @@ teardown() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"--skip-cis"* ]]
     [[ "$output" == *"--pro-token-file FILE"* ]]
+    [[ "$output" == *"Updates en USG-installatie gebeuren wel"* ]]
     [ ! -s "$MOCK_LOG" ]
 }
 
@@ -74,6 +75,40 @@ teardown() {
 }
 
 # --- Voorbereiding: controles vóór de updates -------------------------------
+
+@test "niet-ondersteunde Ubuntu-versie: stopt vóór koppelen en updates" {
+    printf 'ID=ubuntu\nVERSION_ID="25.10"\n' >"$PRIMOUS_TEST_OS_RELEASE"
+    printf 'TOKEN\n' >"$BATS_TEST_TMPDIR/token"
+    run_bootstrap --yes --pro-token-file "$BATS_TEST_TMPDIR/token"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Ubuntu 25.10 wordt niet ondersteund"* ]]
+    [[ "$output" == *"20.04 22.04 24.04"* ]]
+    not_called_prefix "pro"
+    no_apt_calls
+}
+
+@test "Ubuntu zonder VERSION_ID: stopt vóór de updates" {
+    printf 'ID=ubuntu\n' >"$PRIMOUS_TEST_OS_RELEASE"
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Ubuntu onbekend wordt niet ondersteund"* ]]
+    no_apt_calls
+}
+
+@test "Ubuntu 22.04 wordt ondersteund" {
+    printf 'ID=ubuntu\nVERSION_ID="22.04"\n' >"$PRIMOUS_TEST_OS_RELEASE"
+    pro_attached
+    run_bootstrap --audit-only
+    [ "$status" -eq 0 ]
+    called "$USG_AUDIT"
+}
+
+@test "niet-ondersteunde versie met --skip-cis: updates gaan door" {
+    printf 'ID=ubuntu\nVERSION_ID="25.10"\n' >"$PRIMOUS_TEST_OS_RELEASE"
+    run_bootstrap --skip-cis
+    [ "$status" -eq 0 ]
+    called "$APT_DIST"
+}
 
 @test "geen Ubuntu: stopt vóór de updates" {
     printf 'ID=debian\n' >"$PRIMOUS_TEST_OS_RELEASE"
@@ -131,6 +166,15 @@ teardown() {
     run_bootstrap --pro-token-file "$BATS_TEST_TMPDIR/token" --audit-only
     [ "$status" -eq 0 ]
     [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "tokenbestand: pro attach meldt succes maar koppelt niet: stopt" {
+    touch "$MOCK_STATE/attach_noop"
+    printf 'TOKEN\n' >"$BATS_TEST_TMPDIR/token"
+    run_bootstrap --pro-token-file "$BATS_TEST_TMPDIR/token" --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Koppelen met Ubuntu Pro is niet gelukt"* ]]
+    no_apt_calls
 }
 
 @test "koppelen met tokenbestand mislukt: stopt vóór de updates" {
@@ -257,12 +301,57 @@ teardown() {
     called "usg audit --tailoring-file $BATS_TEST_TMPDIR/tailor.xml"
 }
 
-@test "audit met niet-geslaagde regels: waarschuwing, exitcode 0" {
+@test "audit met niet-geslaagde regels: waarschuwing, rapport, exitcode 0" {
     pro_attached
     touch "$MOCK_STATE/audit_fails"
     run_bootstrap --yes
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd"* ]]
+    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd (exitcode 1)"* ]]
+    [[ "$output" == *"usg-report-test.html"* ]]
+    [[ "$output" == *"Klaar"* ]]
+}
+
+@test "audit alles geslaagd: rapport, geen waarschuwing" {
+    pro_attached
+    run_bootstrap --audit-only
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"usg-results-test.xml"* ]]
+    [[ "$output" != *"Niet alle CIS-regels"* ]]
+}
+
+@test "audit kon niet worden uitgevoerd: fatale fout" {
+    pro_attached
+    touch "$MOCK_STATE/audit_error"
+    run_bootstrap --audit-only
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"de audit is niet uitgevoerd"* ]]
+    [[ "$output" != *"Klaar"* ]]
+}
+
+@test "audit zonder foutcode maar zonder rapport: fatale fout" {
+    pro_attached
+    touch "$MOCK_STATE/audit_no_report"
+    run_bootstrap --audit-only
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"geen nieuw rapport"* ]]
+}
+
+@test "audit: een oud rapport telt niet mee" {
+    pro_attached
+    touch -d "2020-01-01" "$PRIMOUS_TEST_USG_DIR/usg-report-oud.html"
+    touch "$MOCK_STATE/audit_error"
+    run_bootstrap --audit-only
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"de audit is niet uitgevoerd"* ]]
+}
+
+@test "usg fix mislukt: script stopt, geen audit" {
+    pro_attached
+    touch "$MOCK_STATE/fix_fails"
+    run_bootstrap --yes
+    [ "$status" -eq 3 ]
+    not_called_prefix "usg audit"
+    [[ "$output" != *"Klaar"* ]]
 }
 
 @test "sudo wordt nooit aangeroepen in de tests" {
