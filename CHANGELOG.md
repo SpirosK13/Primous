@@ -7,6 +7,11 @@ en het project gebruikt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
+### Added
+- MIT-licentie.
+- GitHub Actions: ShellCheck, Commitlint (PR-titels) en automatische releases bij een tag.
+- Dependabot voor GitHub Actions, PR-template en `.editorconfig`.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

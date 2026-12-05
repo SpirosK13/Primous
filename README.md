@@ -53,3 +53,7 @@ Commitberichten volgen [Conventional Commits](https://www.conventionalcommits.or
 1. Werk `VERSION` bij en verplaats de punten onder `[Unreleased]` in `CHANGELOG.md` naar een nieuwe versie.
 2. Commit: `chore(release): vX.Y.Z`
 3. Tag: `git tag -a vX.Y.Z -m "vX.Y.Z"`
+
+## Licentie
+
+[MIT](LICENSE)

@@ -1,0 +1,25 @@
+name: Commitlint
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  commitlint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Titel van de pull request volgens Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|chore|refactor|perf|test|ci|build|style|revert)(\([a-z0-9._-]+\))?!?: .+'
+          if [[ "$TITLE" =~ $pattern ]]; then
+            echo "OK: $TITLE"
+          else
+            echo "::error::Titel volgt Conventional Commits niet: '$TITLE'"
+            echo "Voorbeeld: 'feat: nieuw script' of 'fix(bootstrap): reparatie'"
+            exit 1
+          fi
