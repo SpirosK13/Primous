@@ -53,6 +53,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Firewallregels laden met echte nftables en CIS-controles uitvoeren
+        # In een aparte netwerk-namespace: het netwerk van de runner blijft ongemoeid.
+        run: |
+          sudo apt-get install -y -qq nftables
+          printf 'flush ruleset\ninclude "%s"\n' "$PWD/files/nftables/inet-filter.rules" > "$RUNNER_TEMP/nftables.conf"
+          sudo unshare --net sh -c "nft -c -f '$RUNNER_TEMP/nftables.conf' && nft -f '$RUNNER_TEMP/nftables.conf' && nft list ruleset" \
+            > "$RUNNER_TEMP/ruleset.txt"
+          cat "$RUNNER_TEMP/ruleset.txt"
+          tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"
       - name: --help en --version zonder root
         run: |
           ./bootstrap.sh --help

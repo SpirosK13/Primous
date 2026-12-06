@@ -12,6 +12,7 @@ APT_USG="apt-get $OPTS install usg"
 USG_FIX="usg fix cis_level1_workstation"
 USG_AUDIT="usg audit cis_level1_workstation"
 
+
 setup() { setup_sandbox; }
 teardown() {
     if [[ -z "${BATS_TEST_COMPLETED:-}" ]]; then
@@ -404,4 +405,129 @@ teardown() {
     run_bootstrap --yes
     [ "$status" -eq 0 ]
     not_called_prefix "sudo"
+}
+
+# --- Firewall: standaard weigeren ----------------------------------------------
+
+@test "firewall: na usg fix en vóór usg audit geladen" {
+    pro_attached
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    NFT_LOAD="nft -f $PRIMOUS_TEST_NFT_DIR/nftables.conf"
+    called "$NFT_LOAD"
+    called_before "$USG_FIX" "$NFT_LOAD"
+    called_before "$NFT_LOAD" "$USG_AUDIT"
+    [[ "$output" == *"Firewall: standaard weigeren actief"* ]]
+}
+
+@test "firewall: syntax wordt gecontroleerd vóór er iets verandert" {
+    pro_attached
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    called_prefix "nft -c -f "
+    called_before "$(grep '^nft -c -f ' "$MOCK_LOG" | head -1)" "nft -f $PRIMOUS_TEST_NFT_DIR/nftables.conf"
+}
+
+@test "firewall: geïnstalleerde bestanden zijn juist en voldoen aan de CIS-controles" {
+    pro_attached
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    cmp "$ROOT/files/nftables/inet-filter.rules" "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules"
+    [ "$(stat -c '%a' "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules")" = "600" ]
+    grep -qx 'flush ruleset' "$PRIMOUS_TEST_NFT_DIR/nftables.conf"
+    grep -qx "include \"$PRIMOUS_TEST_NFT_DIR/inet-filter.rules\"" "$PRIMOUS_TEST_NFT_DIR/nftables.conf"
+    "$ROOT/tests/check-nft-cis.sh" "$MOCK_STATE/ruleset"
+}
+
+@test "firewall: regelbestand in de repo voldoet aan de CIS-controles" {
+    run "$ROOT/tests/check-nft-cis.sh" "$ROOT/files/nftables/inet-filter.rules"
+    [ "$status" -eq 0 ]
+}
+
+@test "firewall: CIS-controle vangt een ontbrekende policy drop" {
+    sed 's/hook output priority filter; policy drop;/hook output priority filter; policy accept;/' \
+        "$ROOT/files/nftables/inet-filter.rules" >"$BATS_TEST_TMPDIR/zwak.rules"
+    run "$ROOT/tests/check-nft-cis.sh" "$BATS_TEST_TMPDIR/zwak.rules"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"nftables_ensure_default_deny_policy (output)"* ]]
+}
+
+@test "firewall: oude bestanden worden als back-up bewaard" {
+    pro_attached
+    cp "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" "$BATS_TEST_TMPDIR/oud.rules"
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    backup="$(ls "$PRIMOUS_TEST_NFT_DIR"/inet-filter.rules.primous-bak-*)"
+    cmp "$BATS_TEST_TMPDIR/oud.rules" "$backup"
+    ls "$PRIMOUS_TEST_NFT_DIR"/nftables.conf.primous-bak-*
+}
+
+@test "firewall: twee keer draaien geeft hetzelfde resultaat" {
+    pro_attached
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    cp "$PRIMOUS_TEST_NFT_DIR/nftables.conf" "$BATS_TEST_TMPDIR/conf1"
+    cp "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" "$BATS_TEST_TMPDIR/rules1"
+    sleep 1
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    cmp "$BATS_TEST_TMPDIR/conf1" "$PRIMOUS_TEST_NFT_DIR/nftables.conf"
+    cmp "$BATS_TEST_TMPDIR/rules1" "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules"
+}
+
+@test "firewall: ongeldige regels: niets veranderd, script stopt" {
+    pro_attached
+    touch "$MOCK_STATE/nft_check_fails"
+    cp "$PRIMOUS_TEST_NFT_DIR/nftables.conf" "$BATS_TEST_TMPDIR/conf0"
+    cp "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" "$BATS_TEST_TMPDIR/rules0"
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"ongeldig; er is niets veranderd"* ]]
+    cmp "$BATS_TEST_TMPDIR/conf0" "$PRIMOUS_TEST_NFT_DIR/nftables.conf"
+    cmp "$BATS_TEST_TMPDIR/rules0" "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules"
+    not_called_prefix "nft -f"
+    not_called_prefix "usg audit"
+}
+
+@test "firewall: laden mislukt: vorige configuratie teruggezet en opnieuw geladen" {
+    pro_attached
+    touch "$MOCK_STATE/nft_load_fails"
+    cp "$PRIMOUS_TEST_NFT_DIR/nftables.conf" "$BATS_TEST_TMPDIR/conf0"
+    cp "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" "$BATS_TEST_TMPDIR/rules0"
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"vorige configuratie wordt teruggezet"* ]]
+    cmp "$BATS_TEST_TMPDIR/conf0" "$PRIMOUS_TEST_NFT_DIR/nftables.conf"
+    cmp "$BATS_TEST_TMPDIR/rules0" "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules"
+    [ "$(grep -c "^nft -f $PRIMOUS_TEST_NFT_DIR/nftables.conf$" "$MOCK_LOG")" -eq 2 ]
+    not_called_prefix "usg audit"
+}
+
+@test "firewall: geen policy drop na laden: fatale fout" {
+    pro_attached
+    touch "$MOCK_STATE/nft_no_policy"
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"geen 'policy drop'"* ]]
+}
+
+@test "firewall: nftables niet actief: waarschuwing, niets veranderd" {
+    pro_attached
+    touch "$MOCK_STATE/nftables_inactive"
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"nftables is niet actief"* ]]
+    not_called_prefix "nft "
+    called "$USG_AUDIT"
+}
+
+@test "firewall: niet bij --audit-only of --skip-cis" {
+    pro_attached
+    run_bootstrap --audit-only
+    [ "$status" -eq 0 ]
+    not_called_prefix "nft "
+    : >"$MOCK_LOG"
+    run_bootstrap --skip-cis
+    [ "$status" -eq 0 ]
+    not_called_prefix "nft "
 }

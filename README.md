@@ -42,6 +42,21 @@ Vóór de updates controleert het script Ubuntu en Ubuntu Pro, koppelt zo nodig 
 3. `usg fix cis_level1_workstation`
 4. `usg audit cis_level1_workstation`; het rapport staat daarna in `/var/lib/usg/`
 
+**Firewall: standaard weigeren.** USG voert de CIS-regel `nftables_ensure_default_deny_policy`
+bewust niet uit, omdat je jezelf op afstand kunt buitensluiten. Op een werkstation is dat veilig, dus
+`bootstrap.sh` doet het na `usg fix` zelf (niet bij `--audit-only`):
+
+- installeert [`files/nftables/inet-filter.rules`](files/nftables/inet-filter.rules) als `/etc/inet-filter.rules`
+  en maakt `/etc/nftables.conf` die alleen dat bestand laadt;
+- **inkomend**: alleen antwoorden op eigen verbindingen, loopback, ICMP-foutmeldingen, IPv6 neighbor
+  discovery en DHCPv6; al het andere wordt geweigerd;
+- **uitgaand**: `policy drop` volgens CIS, maar alle nieuwe verbindingen zijn toegestaan;
+- **forward**: geweigerd (Docker, libvirt-NAT en dergelijke werken dan niet);
+- controleert eerst de syntax (`nft -c`), bewaart de oude bestanden met het achtervoegsel
+  `.primous-bak-<tijd>`, zet ze terug als het laden mislukt, en controleert daarna dat `policy drop` actief is.
+
+Wil je een inkomende poort openzetten, pas dan `files/nftables/inet-filter.rules` aan via een pull request.
+
 Het script leest het nieuwe XML-rapport (XCCDF, het formaat van OpenSCAP) en toont hoeveel regels geslaagd en niet geslaagd zijn. Slagen niet alle regels, dan volgt een waarschuwing (exitcode 0). Ontbreekt het XML-rapport, of is het leeg, afgebroken of zonder uitgevoerde regels, dan is de audit niet (volledig) uitgevoerd en stopt het script met een fout.
 
 **Let op**

@@ -26,6 +26,10 @@ SUPPORTED_UBUNTU=("20.04" "22.04" "24.04")
 OS_RELEASE_FILE="${PRIMOUS_TEST_OS_RELEASE:-/etc/os-release}"
 REBOOT_REQUIRED_FILE="${PRIMOUS_TEST_REBOOT_REQUIRED:-/var/run/reboot-required}"
 USG_RESULTS_DIR="${PRIMOUS_TEST_USG_DIR:-/var/lib/usg}"
+NFT_DIR="${PRIMOUS_TEST_NFT_DIR:-/etc}"
+
+# Firewallregels (standaard weigeren) die na usg fix worden geïnstalleerd.
+FIREWALL_RULES_SRC="$SCRIPT_DIR/files/nftables/inet-filter.rules"
 is_tty() { [[ -n "${PRIMOUS_TEST_TTY:-}" || -t 0 ]]; }
 
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -250,6 +254,72 @@ run_usg_audit() {
     die "Het auditrapport is ongeldig ($err; exitcode $rc); de audit is niet volledig uitgevoerd."
 }
 
+# Firewall: standaard weigeren (CIS nftables_ensure_default_deny_policy).
+# USG voert deze regel bewust niet uit, omdat je jezelf op afstand kunt
+# buitensluiten. Op een werkstation is het veilig: inkomend alleen antwoorden
+# op eigen verbindingen, uitgaand alles toegestaan. Installeert
+# files/nftables/inet-filter.rules als $NFT_DIR/inet-filter.rules en maakt
+# $NFT_DIR/nftables.conf die alleen dat bestand laadt (idempotent).
+apply_firewall_default_deny() {
+    local conf="$NFT_DIR/nftables.conf" rules="$NFT_DIR/inet-filter.rules"
+    local tmp stamp f hook ruleset
+
+    if ! systemctl is-active --quiet nftables; then
+        warn "nftables is niet actief; de firewall voor standaard weigeren is niet ingesteld."
+        return 0
+    fi
+    [[ -f "$FIREWALL_RULES_SRC" ]] || die "Firewallregels ontbreken: $FIREWALL_RULES_SRC"
+
+    # 1. Syntax controleren voordat er iets verandert.
+    tmp="$(mktemp -d)"
+    cp "$FIREWALL_RULES_SRC" "$tmp/inet-filter.rules"
+    nft_conf "$tmp/inet-filter.rules" >"$tmp/nftables.conf"
+    if ! nft -c -f "$tmp/nftables.conf"; then
+        rm -rf "$tmp"
+        die "De firewallregels in $FIREWALL_RULES_SRC zijn ongeldig; er is niets veranderd."
+    fi
+
+    # 2. Huidige bestanden bewaren en de nieuwe installeren.
+    stamp="$(date +%Y%m%d%H%M%S)"
+    for f in "$conf" "$rules"; do
+        if [[ -f "$f" ]]; then
+            cp -a "$f" "$f.primous-bak-$stamp"
+        fi
+    done
+    cp "$tmp/inet-filter.rules" "$rules"
+    chmod 600 "$rules"
+    nft_conf "$rules" >"$conf"
+    chmod 755 "$conf"
+    rm -rf "$tmp"
+
+    # 3. Laden; bij een fout de vorige configuratie terugzetten.
+    if ! nft -f "$conf"; then
+        warn "Laden van de firewall mislukt; de vorige configuratie wordt teruggezet."
+        for f in "$conf" "$rules"; do
+            if [[ -f "$f.primous-bak-$stamp" ]]; then
+                cp -a "$f.primous-bak-$stamp" "$f"
+            else
+                rm -f "$f"
+            fi
+        done
+        nft -f "$conf" || warn "Ook de vorige firewallconfiguratie kon niet worden geladen."
+        die "De firewall voor standaard weigeren kon niet worden geladen."
+    fi
+
+    # 4. Controleren dat policy drop echt actief is.
+    ruleset="$(nft list ruleset)"
+    for hook in input forward output; do
+        grep "hook $hook" <<<"$ruleset" | grep -qw 'policy drop' ||
+            die "Firewall: de $hook-chain heeft na het laden geen 'policy drop'."
+    done
+    echo "Firewall: standaard weigeren actief (input, forward, output); back-up met achtervoegsel .primous-bak-$stamp"
+}
+
+# Inhoud van nftables.conf die alleen het opgegeven regelbestand laadt.
+nft_conf() {
+    printf '#!/usr/sbin/nft -f\n# Beheerd door primous bootstrap.sh; regels staan in %s\n\nflush ruleset\n\ninclude "%s"\n' "$1" "$1"
+}
+
 confirm_cis() {
     [[ $ASSUME_YES -eq 1 || $AUDIT_ONLY -eq 1 ]] && return 0
     if ! is_tty; then
@@ -323,6 +393,9 @@ else
         echo "Hardening toepassen (usg fix)"
         usg fix "${USG_ARGS[@]}"
         CIS_APPLIED=1
+
+        echo "Firewall instellen: standaard weigeren (nftables)"
+        apply_firewall_default_deny
     fi
 
     echo "Controle uitvoeren (usg audit)"

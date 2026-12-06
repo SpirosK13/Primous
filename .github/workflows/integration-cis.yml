@@ -50,7 +50,9 @@ jobs:
         if: inputs.mode == 'fix'
         run: |
           if command -v sshd >/dev/null; then sudo sshd -t && echo "sshd-configuratie geldig"; fi
-          sudo ufw status verbose || true
+          sudo nft list ruleset > "$RUNNER_TEMP/ruleset.txt"
+          cat "$RUNNER_TEMP/ruleset.txt"
+          tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"
           sudo -n true && echo "sudo werkt nog"
 
       - name: USG-rapport verzamelen

@@ -12,7 +12,7 @@ setup_sandbox() {
     BIN="$BATS_TEST_TMPDIR/bin"
     mkdir -p "$BIN"
     local tool mock
-    for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch find; do
+    for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch find date chmod grep awk; do
         ln -s "$(command -v "$tool")" "$BIN/$tool"
     done
     for mock in "$ROOT"/tests/mocks/*; do
@@ -30,6 +30,20 @@ setup_sandbox() {
     export PRIMOUS_TEST_REBOOT_REQUIRED="$BATS_TEST_TMPDIR/reboot-required"
     export PRIMOUS_TEST_USG_DIR="$BATS_TEST_TMPDIR/usg"
     mkdir -p "$PRIMOUS_TEST_USG_DIR"
+
+    # Uitgangssituatie zoals USG die achterlaat: base chains met policy accept.
+    export PRIMOUS_TEST_NFT_DIR="$BATS_TEST_TMPDIR/etc"
+    mkdir -p "$PRIMOUS_TEST_NFT_DIR"
+    printf 'flush ruleset\ntable inet filter {}\ninclude "/etc/inet-filter.rules"\n' >"$PRIMOUS_TEST_NFT_DIR/nftables.conf"
+    cat >"$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" <<'RULES'
+table inet filter {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iif "lo" accept
+	}
+}
+RULES
+    cp "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" "$MOCK_STATE/ruleset"
     unset PRIMOUS_TEST_TTY
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$PRIMOUS_TEST_OS_RELEASE"
 }
