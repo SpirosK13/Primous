@@ -8,7 +8,6 @@
 #   --skip-cis            Alleen apt-updates, geen CIS-hardening
 #   --audit-only          Geen hardening: 'usg fix' overslaan, alleen 'usg audit'.
 #                         Updates en USG-installatie gebeuren wel.
-#   --tailoring FILE      USG-tailoringbestand gebruiken (regels aan/uit zetten)
 #   --pro-token-file FILE Ubuntu Pro koppelen met het token uit FILE
 #   -y, --yes             Niet om bevestiging vragen voor de CIS-hardening
 #   -V, --version         Versie tonen
@@ -17,6 +16,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# Vast profiel: primous gebruikt altijd CIS Level 1 Workstation, zonder tailoring.
 CIS_PROFILE="cis_level1_workstation"
 # Ubuntu-versies waarvoor USG het profiel cis_level1_workstation levert.
 SUPPORTED_UBUNTU=("20.04" "22.04" "24.04")
@@ -32,7 +32,7 @@ NFT_DIR="${PRIMOUS_TEST_NFT_DIR:-/etc}"
 FIREWALL_RULES_SRC="$SCRIPT_DIR/files/nftables/inet-filter.rules"
 is_tty() { [[ -n "${PRIMOUS_TEST_TTY:-}" || -t 0 ]]; }
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
 version() {
     if [[ -f "$SCRIPT_DIR/VERSION" ]]; then
@@ -46,7 +46,6 @@ version() {
 SKIP_CIS=0
 AUDIT_ONLY=0
 ASSUME_YES=0
-TAILORING=""
 PRO_TOKEN_FILE=""
 CIS_APPLIED=0
 ORIG_ARGS=("$@")
@@ -66,11 +65,6 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-cis) SKIP_CIS=1 ;;
         --audit-only) AUDIT_ONLY=1 ;;
-        --tailoring)
-            need_file "$@"
-            TAILORING="$(realpath -- "$2")"
-            shift
-            ;;
         --pro-token-file)
             need_file "$@"
             PRO_TOKEN_FILE="$(realpath -- "$2")"
@@ -382,16 +376,9 @@ else
     echo "USG installeren of bijwerken"
     apt-get "${APT_OPTS[@]}" install usg
 
-    if [[ -n "$TAILORING" ]]; then
-        echo "Tailoringbestand: $TAILORING"
-        USG_ARGS=(--tailoring-file "$TAILORING")
-    else
-        USG_ARGS=("$CIS_PROFILE")
-    fi
-
     if [[ $AUDIT_ONLY -eq 0 ]]; then
         echo "Hardening toepassen (usg fix)"
-        usg fix "${USG_ARGS[@]}"
+        usg fix "$CIS_PROFILE"
         CIS_APPLIED=1
 
         echo "Firewall instellen: standaard weigeren (nftables)"
@@ -399,7 +386,7 @@ else
     fi
 
     echo "Controle uitvoeren (usg audit)"
-    run_usg_audit "${USG_ARGS[@]}"
+    run_usg_audit "$CIS_PROFILE"
 fi
 
 # --- Afronden ----------------------------------------------------------------

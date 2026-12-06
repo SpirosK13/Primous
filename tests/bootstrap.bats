@@ -28,6 +28,8 @@ teardown() {
     [[ "$output" == *"--skip-cis"* ]]
     [[ "$output" == *"--pro-token-file FILE"* ]]
     [[ "$output" == *"Updates en USG-installatie gebeuren wel"* ]]
+    [[ "$output" != *"tailoring"* ]]
+    [[ "$output" == *"-h, --help"* ]]
     [ ! -s "$MOCK_LOG" ]
 }
 
@@ -44,9 +46,11 @@ teardown() {
     [ ! -s "$MOCK_LOG" ]
 }
 
-@test "--tailoring zonder bestaand bestand geeft exitcode 2" {
-    run_bootstrap --tailoring /bestaat/niet.xml
+@test "--tailoring bestaat niet meer: onbekende optie" {
+    touch "$BATS_TEST_TMPDIR/tailor.xml"
+    run_bootstrap --yes --tailoring "$BATS_TEST_TMPDIR/tailor.xml"
     [ "$status" -eq 2 ]
+    [[ "$output" == *"Onbekende optie: --tailoring"* ]]
     [ ! -s "$MOCK_LOG" ]
 }
 
@@ -293,13 +297,14 @@ teardown() {
     [[ "$output" != *"herstart"* ]]
 }
 
-@test "--tailoring: usg krijgt het tailoringbestand" {
+@test "usg krijgt altijd het vaste profiel, zonder tailoringbestand" {
     pro_attached
-    touch "$BATS_TEST_TMPDIR/tailor.xml"
-    run_bootstrap --yes --tailoring "$BATS_TEST_TMPDIR/tailor.xml"
+    run_bootstrap --yes
     [ "$status" -eq 0 ]
-    called "usg fix --tailoring-file $BATS_TEST_TMPDIR/tailor.xml"
-    called "usg audit --tailoring-file $BATS_TEST_TMPDIR/tailor.xml"
+    called "$USG_FIX"
+    called "$USG_AUDIT"
+    run grep -c -- "--tailoring-file" "$MOCK_LOG"
+    [ "$output" = "0" ]
 }
 
 @test "audit met niet-geslaagde regels: waarschuwing en telling, exitcode 0" {

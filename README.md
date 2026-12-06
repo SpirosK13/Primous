@@ -15,7 +15,6 @@ Scripts om een Linux-systeem (Debian/Ubuntu) op te zetten en bij te werken.
 ./bootstrap.sh --audit-only    # updates + USG installeren + alleen CIS-controle, geen hardening
 ./bootstrap.sh --skip-cis      # alleen updates
 ./bootstrap.sh --yes           # zonder bevestiging (bijv. bij automatisering)
-./bootstrap.sh --tailoring tailor.xml   # CIS met eigen keuze van regels
 ./bootstrap.sh --pro-token-file ~/.pro-token   # Ubuntu Pro koppelen zonder vragen
 ./bootstrap.sh --help
 ```
@@ -63,9 +62,7 @@ Het script leest het nieuwe XML-rapport (XCCDF, het formaat van OpenSCAP) en too
 
 - `usg fix` wijzigt systeembrede instellingen (o.a. firewall, SSH, wachtwoordbeleid, auditd, kernelparameters) en heeft geen 'ongedaan maken'. Maak eerst een back-up of snapshot en test bij voorkeur eerst in een VM.
 - Begin met `--audit-only` om te zien wat er zou veranderen. Let op: `--audit-only` slaat alleen de hardening (`usg fix`) over; de apt-updates en de installatie van USG gebeuren wel.
-- Wil je regels uitzetten, maak dan een tailoringbestand:
-  `sudo usg generate-tailoring cis_level1_workstation tailor.xml`,
-  pas het aan en gebruik `--tailoring tailor.xml`.
+- Het profiel ligt vast: primous past altijd het volledige profiel `cis_level1_workstation` toe, zonder tailoring. Regels die op een machine niet kunnen of niet mogen, worden opgelost in latere bootstrap- en deployscripts, niet door regels uit te zetten.
 - Na de hardening is een herstart nodig.
 
 ## Testen
