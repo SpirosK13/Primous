@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Nep-'sudo': mag in de unittests nooit worden aangeroepen.
+printf 'sudo %s\n' "$*" >>"$MOCK_LOG"
+echo "nep-sudo: onverwacht aangeroepen" >&2
+exit 99

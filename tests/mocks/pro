@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Nep-'pro' voor de unittests: houdt de toestand bij in $MOCK_STATE.
+set -euo pipefail
+printf 'pro %s\n' "$*" >>"$MOCK_LOG"
+
+case "${1:-}" in
+    status)
+        attached=false
+        usg=disabled
+        [[ -f "$MOCK_STATE/attached" ]] && attached=true
+        [[ -f "$MOCK_STATE/usg_enabled" ]] && usg=enabled
+        printf '{"attached": %s, "services": [{"name": "usg", "status": "%s"}]}\n' "$attached" "$usg"
+        ;;
+    attach)
+        if [[ -f "$MOCK_STATE/attach_fails" ]]; then
+            echo "pro attach: mislukt" >&2
+            exit 1
+        fi
+        if [[ "${2:-}" == "--attach-config" ]]; then
+            cp "$3" "$MOCK_STATE/attach_config"
+            stat -c '%a' "$3" >"$MOCK_STATE/attach_config_mode"
+        fi
+        # attach_noop: pro attach meldt succes, maar koppelt niet.
+        [[ -f "$MOCK_STATE/attach_noop" ]] || touch "$MOCK_STATE/attached"
+        ;;
+    enable)
+        touch "$MOCK_STATE/usg_enabled"
+        ;;
+    *)
+        echo "nep-pro: onbekend commando: $*" >&2
+        exit 64
+        ;;
+esac

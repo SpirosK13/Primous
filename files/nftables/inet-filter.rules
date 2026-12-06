@@ -1,0 +1,43 @@
+# Firewall van primous: standaard weigeren (CIS nftables_ensure_default_deny_policy).
+# Geïnstalleerd door bootstrap.sh als /etc/inet-filter.rules en geladen via
+# /etc/nftables.conf. Niet handmatig aanpassen op het systeem: wijzig dit
+# bestand in de repository.
+#
+# Let op: de controle van USG voor de loopbackregels leest de input-chain tot
+# de eerste '}'. Houd de drie loopbackregels daarom bovenaan, vóór regels met
+# een verzameling { ... }.
+
+table inet filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		# Loopback (CIS set_nftables_loopback_traffic)
+		iif "lo" accept
+		ip saddr 127.0.0.0/8 counter drop
+		ip6 saddr ::1 counter drop
+
+		# ICMP: foutmeldingen, en voor IPv6 ook neighbor discovery (anders werkt IPv6 niet)
+		meta l4proto ipv6-icmp icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+		meta l4proto icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+
+		# Antwoorden op eigen verbindingen
+		ct state invalid drop
+		ct state established,related accept
+
+		# DHCPv6-antwoorden van de router
+		ip6 saddr fe80::/10 udp dport 546 accept
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		# Werkstation: alle uitgaande verbindingen toestaan
+		oif "lo" accept
+		meta l4proto ipv6-icmp accept
+		ct state new,established,related accept
+	}
+}

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Nep-'systemctl' voor de unittests. Toestand: nftables_inactive.
+printf 'systemctl %s\n' "$*" >>"$MOCK_LOG"
+if [[ "$*" == "is-active --quiet nftables" ]]; then
+    [[ -f "$MOCK_STATE/nftables_inactive" ]] && exit 3
+    exit 0
+fi
+exit 0

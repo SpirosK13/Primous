@@ -1,0 +1,78 @@
+name: Integratie CIS (Ubuntu Pro)
+
+# Handmatig starten via Actions → "Integratie CIS (Ubuntu Pro)" → Run workflow.
+# Vereist het repository-secret PRO_TOKEN. De runner wordt tijdelijk aan
+# Ubuntu Pro gekoppeld (gebruikt één plek) en aan het eind altijd ontkoppeld.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "audit-only: alleen controleren; fix: hardening toepassen en daarna controleren"
+        type: choice
+        options: [audit-only, fix]
+        default: audit-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-cis
+  cancel-in-progress: false
+
+jobs:
+  cis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tokenbestand klaarzetten
+        env:
+          PRO_TOKEN: ${{ secrets.PRO_TOKEN }}
+        run: |
+          if [ -z "$PRO_TOKEN" ]; then
+            echo "::error::Het secret PRO_TOKEN ontbreekt (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$PRO_TOKEN" > "$RUNNER_TEMP/pro-token"
+
+      - name: bootstrap.sh (${{ inputs.mode }})
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          args=(--pro-token-file "$RUNNER_TEMP/pro-token")
+          if [ "$MODE" = "fix" ]; then args+=(--yes); else args+=(--audit-only); fi
+          sudo ./bootstrap.sh "${args[@]}" </dev/null
+
+      - name: Controles na de hardening
+        if: inputs.mode == 'fix'
+        run: |
+          if command -v sshd >/dev/null; then sudo sshd -t && echo "sshd-configuratie geldig"; fi
+          sudo nft list ruleset > "$RUNNER_TEMP/ruleset.txt"
+          cat "$RUNNER_TEMP/ruleset.txt"
+          tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"
+          sudo -n true && echo "sudo werkt nog"
+
+      - name: USG-rapport verzamelen
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/usg-report"
+          sudo sh -c "cp -r /var/lib/usg/. '$RUNNER_TEMP/usg-report/'" || true
+          sudo chown -R "$(id -u)" "$RUNNER_TEMP/usg-report" || true
+
+      - name: USG-rapport uploaden
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: usg-report-${{ inputs.mode }}
+          path: ${{ runner.temp }}/usg-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Ubuntu Pro ontkoppelen en token wissen
+        if: always()
+        run: |
+          sudo pro detach --assume-yes || echo "::warning::Ontkoppelen mislukt; verwijder de machine op ubuntu.com/pro/dashboard."
+          rm -f "$RUNNER_TEMP/pro-token"

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Nep-'apt-get' voor de unittests: legt alleen de aanroep vast.
+printf 'apt-get %s\n' "$*" >>"$MOCK_LOG"
