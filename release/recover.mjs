@@ -25,8 +25,10 @@
 // - ontbreekt de release, dan wordt hij als concept aangemaakt, worden de assets
 //   geüpload en wordt hij daarna gepubliceerd; herhaalbaar.
 //
-// Volledig automatisch herstel volgt pas als de herkomst van tags betrouwbaar is
-// vast te stellen (review R6/R11).
+// check is de basisvalidatie van besluit M3: een complete release met correcte
+// assets slaagt zonder historische toets. Dat bewijst niet dat het
+// releasemechanisme hem heeft gemaakt (besluiten M2.2 en M4, SECURITY.md).
+// Automatisch herstel is bewust niet voorzien (M3, reviews R6/R11).
 //
 // Gebruik:
 //   node release/recover.mjs check --tag vX.Y.Z [--previous-tag vA.B.C]

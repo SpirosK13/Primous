@@ -70,12 +70,21 @@ een Git-checkout (ook met gewijzigde, gestagede en nieuwe bestanden), het
 distributiearchief (`scripts/build-dist.sh`: inhoud, `VERSION`, controlesom,
 reproduceerbaarheid, bouwen uit een opgegeven commit, `--version` uit het uitgepakte
 archief), de releasegate inclusief herkomstcontrole en de keuze van de vorige release.
+Statische tests op de workflows bewaken dat iedere workflow `permissions` declareert, dat
+alleen de jobs `release` en `herstel` schrijfrechten hebben (`contents: write`), dat er
+geen `id-token`- of `attestations`-rechten zijn, dat iedere actie op een volledige
+commit-SHA is vastgepind en dat checkouts geen credentials bewaren. Zo'n test geldt voor
+beoordeelde code; hij kan een workflow op een onbeoordeelde branch niet tegenhouden.
 
 `release/plugin.test.mjs` test ook de koppeling met de gate (andere vorige release of
 andere commit dan goedgekeurd: geweigerd), de late controle wanneer `main` tussentijds
-verandert, de controle van de vorige release (complete release met juiste inhoud,
-afwijkende asset, onvolledige release met rapport, achtergebleven of dubbele asset, de
-migratie vanaf de handmatige release `v0.1.0`; nooit een schrijfactie) en het herstel
+verandert, de controle van de assets vóór publicatie (review R19: ontbrekend, leeg of
+onleesbaar archief, ontbrekende of onjuiste controlesom, onjuiste `VERSION`, achtergebleven
+assets), de basisvalidatie van de vorige release (besluit M3: complete release zonder
+historische toets, ontbrekende release of asset, concept, onjuiste `VERSION` of gewijzigde
+inhoud met passende controlesom, afwijkende controlesom, achtergebleven of dubbele asset,
+onvoldoende API-gegevens, de migratie vanaf de handmatige release `v0.1.0`; nooit een
+schrijfactie) en het herstel
 na toestemming: SHA die niet bij de tag hoort, ontbrekende acceptatie op de getagde
 commit (ook in dry-run), geen release, mislukte upload, ontbrekende controlesom,
 afwijkende asset, onvolledige of dubbele asset en veilige herhaling. De

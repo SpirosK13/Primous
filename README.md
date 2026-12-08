@@ -26,6 +26,9 @@ tar -xzf primous-X.Y.Z.tar.gz
 cd primous-X.Y.Z
 ```
 
+De controlesom toont aan dat de download onbeschadigd is, niet wie de release heeft
+gemaakt (zie [SECURITY.md](SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos)).
+
 Een Git-checkout werkt ook; `--version` toont dan alleen op een schone checkout van een
 release-tag een releasenummer en anders `ontwikkelversie (...)`.
 

@@ -563,6 +563,23 @@ EOF
     done
 }
 
+@test "workflows: minimale rechten, geen OIDC of attestaties, acties op een commit-SHA" {
+    local dir="$ROOT/.github/workflows" file writes
+    for file in "$dir"/*.yml; do
+        grep -qE '^permissions:' "$file"
+    done
+    # Schrijfrechten (besluit M2.1): alleen contents: write in de jobs release en herstel.
+    writes="$(grep -nE '(:[[:space:]]*write([[:space:]]|$)|write-all)' "$dir"/*.yml | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
+    [ "$(printf '%s\n' "$writes" | grep -c .)" -eq 2 ]
+    [ "$(awk '/^  [a-z][a-z-]*:$/ { job = $1 } /^      contents: write$/ { print job }' "$dir/release.yml" | tr '\n' ' ')" = "release: herstel: " ]
+    # Geen OIDC en geen attestaties (besluit M4).
+    run grep -nE 'id-token|attestations' "$dir"/*.yml
+    [ "$status" -eq 1 ]
+    # Iedere actie vastgepind op een volledige commit-SHA.
+    run bash -c "grep -hE '^[[:space:]-]*uses:' '$dir'/*.yml | grep -vE 'uses: [^@[:space:]]+@[0-9a-f]{40}([[:space:]]|$)'"
+    [ "$status" -eq 1 ]
+}
+
 # --- versiebeleid: repo ---------------------------------------------------------
 
 @test "policy repo: slaagt op de eigen repository" {

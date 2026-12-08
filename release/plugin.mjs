@@ -8,7 +8,12 @@
 //   overgang naar 1.0.0 gebeurt alleen als release/policy.json dat expliciet
 //   toestaat ("allow_1_0_0": true); verifyRelease weigert anders iedere 1.x.
 // - generateNotes: Nederlandse release notes, gegroepeerd per soort wijziging.
-// - prepare: bouwt het distributiearchief (met VERSION) via scripts/build-dist.sh.
+// - prepare: bouwt het distributiearchief (met VERSION) via scripts/build-dist.sh
+//   en controleert het vóór de tag en de release ontstaan (review R19): precies
+//   het archief en de controlesom, archief niet leeg en leesbaar, VERSION gelijk
+//   aan de te publiceren versie en controlesom gelijk aan het archief. De
+//   GitHub-plugin slaat een ontbrekend assetbestand namelijk alleen met een
+//   waarschuwing over en zou de release dan zonder dat asset publiceren.
 // - Koppeling met de releasegate (workflow Release): in GitHub Actions moet de
 //   vorige release die semantic-release kiest gelijk zijn aan die van de gate
 //   (PRIMOUS_GATE_LAST_TAG) en moet de release exact de goedgekeurde commit
@@ -19,7 +24,8 @@
 // semantic-release met @semantic-release/github.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 export const HEADER_RE =
@@ -221,13 +227,49 @@ export function generateNotes(_pluginConfig, { cwd, commits, lastRelease, nextRe
   });
 }
 
+// Controleert de te publiceren assets in dir (review R19); gooit bij iedere afwijking.
+export function verifyDist(dir, version) {
+  const archive = `primous-${version}.tar.gz`;
+  const checksum = `${archive}.sha256`;
+  const refuse = (reason) => {
+    throw new Error(`Distributiearchief ${archive} ongeldig: ${reason}; release geweigerd.`);
+  };
+  let names;
+  try {
+    names = readdirSync(dir).sort();
+  } catch {
+    refuse(`map ${dir} ontbreekt`);
+  }
+  if (names.join("\n") !== [archive, checksum].join("\n")) {
+    refuse(`verwacht precies ${archive} en ${checksum} in ${dir}, gevonden: ${names.join(", ") || "niets"}`);
+  }
+  const content = readFileSync(path.join(dir, archive));
+  if (content.length === 0) refuse("het archief is leeg");
+  const digest = createHash("sha256").update(content).digest("hex");
+  if (readFileSync(path.join(dir, checksum), "utf8") !== `${digest}  ${archive}\n`) {
+    refuse("de controlesom past niet bij het archief");
+  }
+  let found;
+  try {
+    found = execFileSync("tar", ["-xzOf", path.join(dir, archive), `primous-${version}/VERSION`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch {
+    refuse("het archief is onleesbaar of bevat geen VERSION");
+  }
+  if (found !== `${version}\n`) refuse(`VERSION bevat '${found.trim()}' in plaats van '${version}'`);
+}
+
 export function prepare(_pluginConfig, { cwd, env, nextRelease, options, logger }) {
   const script = path.join(cwd, "scripts", "build-dist.sh");
-  const output = execFileSync(script, [nextRelease.version, path.join(cwd, "dist"), nextRelease.gitHead], {
+  const dist = path.join(cwd, "dist");
+  const output = execFileSync(script, [nextRelease.version, dist, nextRelease.gitHead], {
     cwd,
     encoding: "utf8",
   });
   logger.log(output.trim());
+  verifyDist(dist, nextRelease.version);
   // Laatste controle vóór semantic-release de tag aanmaakt en pusht. Tussen deze
   // controle en de tagpush blijft een venster van enkele seconden; de tag komt
   // in dat geval nog steeds op de door de gate goedgekeurde commit.
