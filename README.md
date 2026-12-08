@@ -136,7 +136,11 @@ een pull request.
   installatie van USG gebeuren wel. Het is een diagnose, geen volledige bootstrap.
 - Het profiel ligt vast: Primous past altijd het volledige profiel
   `cis_level1_workstation` toe, zonder tailoring.
-- Na de hardening is een herstart nodig.
+- Na de hardening is een herstart nodig. Primous herstart nooit zelf, ook niet met
+  `--yes`. Expliciete toestemming met `--reboot` en een eenmalige hervalidatie na de
+  herstart zijn voorbereid in [#24](https://github.com/SpirosK13/Primous/issues/24) en nog
+  niet beschikbaar op `main`; zie
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#herstart-en-hervalidatie).
 
 ## Documentatie
 

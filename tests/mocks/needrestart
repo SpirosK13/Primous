@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Nep-'needrestart' voor de unittests (batchmodus, '-b'). Toestand in $MOCK_STATE:
+#   needrestart_out    deze uitvoer in plaats van de standaard (kernel actueel)
+#   needrestart_fails  needrestart mislukt (code 1)
+set -euo pipefail
+printf 'needrestart %s\n' "$*" >>"$MOCK_LOG"
+[[ ! -f "$MOCK_STATE/needrestart_fails" ]] || exit 1
+if [[ -f "$MOCK_STATE/needrestart_out" ]]; then
+    cat "$MOCK_STATE/needrestart_out"
+    exit 0
+fi
+printf '%s\n' "NEEDRESTART-VER: 3.6" "NEEDRESTART-KCUR: 6.8.0-50-generic" \
+    "NEEDRESTART-KEXP: 6.8.0-50-generic" "NEEDRESTART-KSTA: 1"

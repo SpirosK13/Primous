@@ -46,7 +46,7 @@ De orchestrator zet vóór de eerste module de volgende variabelen (`readonly`, 
 | --- | --- |
 | `PRIMOUS_RUN_ID` | Uniek uitvoerings-ID: `YYYYMMDDTHHMMSSZ-<8 hex>` (UTC) |
 | `PRIMOUS_ROOT` | Map van de Primous-installatie (repository of uitgepakt archief) |
-| `PRIMOUS_MODE` | `full`, `module` (één module, `--module ID`) of `audit-only` |
+| `PRIMOUS_MODE` | `full`, `module` (één module, `--module ID`), `audit-only` of `revalidate` (`--revalidate`, #24) |
 | `PRIMOUS_ASSUME_YES` | `1` bij `--yes`, anders `0` |
 | `PRIMOUS_INTERACTIVE` | `1` als er een terminal is, anders `0` |
 | `PRIMOUS_ORIG_USER`, `PRIMOUS_ORIG_UID` | Oorspronkelijke gebruiker, vastgelegd vóór rechtenverhoging |
@@ -65,6 +65,10 @@ Verfijning door #7 (geïmplementeerd in `lib/core.sh`):
   kritieke fout `die` (exitcode 1). Logging naar bestand volgt met #11.
 - `core_reboot_reason TEKST` registreert een herstartreden voor de afrondingshook (#24);
   `core_cleanup_add PAD` laat tijdelijke bestanden bij het afsluiten altijd opruimen.
+- Verfijning door #24: `core_cleanup_run` ruimt die bestanden direct op (vóór een
+  herstart; `core_on_exit` gebruikt dezelfde functie). `PRIMOUS_ALLOW_REBOOT` (`1` bij
+  `--reboot`, anders `0`; `readonly`, niet geëxporteerd) is de enige herstarttoestemming;
+  `PRIMOUS_ASSUME_YES` is dat nooit.
 
 Testhaken: paden worden alleen omgeleid als `PRIMOUS_TEST_ROOT` naar een geldige testmap
 wijst: absoluut pad, geen symlink, eigendom van de uitvoerende gebruiker, niet schrijfbaar
@@ -125,7 +129,10 @@ Verfijning door #7 (geïmplementeerd in `bootstrap.sh`):
   vervangt `gepland` door `module` bij de integratie en levert dan een module die bij
   een mislukking niet-nul teruggeeft.
 - `MODI`: `full` (standaard), `audit` (`--audit-only`) en `altijd` (afrondingshook die ook
-  na `--module` draait, nu alleen `reboot`).
+  na `--module` draait, nu alleen `reboot`). Verfijning door #24: `herval` (stappen van
+  `--revalidate`; van een module wordt dan alleen `validate` aangeroepen, als afzonderlijk
+  proces, zodat `set -e` in de module werkzaam blijft en een mislukking toch wordt
+  vastgelegd; een geplande fase geeft `not_implemented`).
 - Volgorde per uitvoering: `validate` van de (transitief) vereiste modules (alleen bij
   `--module`), `preflight` van alle geselecteerde modules, `plan` en één bevestiging, en
   daarna per module `apply` direct gevolgd door `validate`. Alleen als er `plan`-regels
@@ -255,6 +262,51 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `/var/lib/primous/pending-revalidation` en voert die uit via een systemd-oneshot-dienst;
   die gebruikt dezelfde `validate`-functies en de lock `primous`.
 
+Verfijning door #24 (voorbereid, niet op `main`; ontwerp en herstelroute in
+[ARCHITECTURE.md](ARCHITECTURE.md#herstart-en-hervalidatie)):
+
+- **Toestemming:** alleen `--reboot` (uitsluitend bij `mode=full`, anders exitcode 2);
+  `--yes` is nooit een herstarttoestemming. Er wordt alleen herstart na een geslaagde
+  uitvoering, na het vrijgeven van de lock en nadat `/run/primous` buiten lockbestanden
+  leeg is; anders exitcode 1 zonder herstart.
+- **Herstartredenen:** `core_reboot_reason` van modules, `/run/reboot-required` en
+  `/var/run/reboot-required` (met `.pkgs`), en `needrestart -b -r l` (kernel `KSTA`,
+  microcode `UCSTA`; zonder needrestart een eigen vergelijking met `/boot`). Onbekend telt
+  als herstartbehoefte. `NEEDRESTART-SVC` is alleen een waarschuwing.
+- **Marker** (`lib/py/revalidation.py`, eigenaar #24): JSON-object met precies
+  `schema_version` (1), `run_id`, `created_at`, `updated_at`, `boot_id` (vóór de
+  herstart), `reasons[]` (1–64 teksten, geen stuurtekens), `reboot_requested`, `attempts`,
+  `status` (`pending`, `running`, `failed`) en `detail`. Map `0700`, bestand `0600`,
+  eigenaar root, geen symlink, strikt gelezen; nooit secrets.
+
+  | Subcommando (`python3 -I lib/py/revalidation.py --state-dir DIR …`) | Contract |
+  | --- | --- |
+  | `state` | `none`, `pending`, `running` of `failed`; exitcode 1 bij een ongeldige marker |
+  | `gate` | Deploymentblokkade: exitcode 0 alleen zonder marker |
+  | `write --run-id ID --boot-id B --reason R… [--reboot-requested]` | Nieuwe marker (`pending`, 0 pogingen) |
+  | `begin --boot-id B [--retry]` | Poging vastleggen vóór de validatie; 10 geen marker, 11 nog niet herstart, 12 lusbeveiliging |
+  | `finish --result validated\|failed [--detail T] [--print-section]` | `validated` verwijdert de marker; `failed` laat hem staan. Met `--print-section` de inhoud van `sections.revalidation` |
+  | `clear` | Marker verwijderen (alleen na een volledige uitvoering zonder herstartbehoefte) |
+
+- **Blokkade:** de `preflight` van `reboot` weigert iedere uitvoering (exitcode 3) zolang
+  de marker `pending` of `running` is of ongeldig is. Achtergrondtaken (#12, #17, #22) en
+  deployscripts (#23) gebruiken `gate`.
+- **Hervalidatie:** `bootstrap.sh --revalidate [--retry]`, gestart door
+  `primous-revalidate.service` (`files/systemd/`, `Type=oneshot`,
+  `ConditionPathExists=` op de marker, geen automatische herhaling, nooit een herstart).
+  Exitcodes: 0 geslaagd of niets te doen, 1 mislukt of lusbeveiliging, 3 nog niet
+  herstart, 4 lock bezet. Stappen met MODI `herval`: `validate` van `preflight`, `pro`,
+  `packages`, `usg`, `cis`, `firewall` en `reboot` (kritiek als na de herstart nog een
+  herstart nodig is), plus `cis_postboot` (#8, herauditinterface) en `validation` (#23).
+  Zolang die twee `gepland` zijn, eindigt de hervalidatie met `failed`.
+- **Rapport (rebasepunt #11/#7):** `report.py reboot --reason` per reden en
+  `report.py status reboot_required` bij een volledige uitvoering; bij de hervalidatie
+  `report.py section --module revalidation` (`previous_run_id`, `reasons`, `attempts`,
+  `result`, `detail`, `finished_at`). Zolang `report.py` of het werkbestand ontbreekt,
+  meldt de hook `not_implemented`; een weigering door `report.py` is een waarschuwing en
+  maakt de rapportstatus nooit `validated` (fail closed). Hoe het rapport van een
+  hervalidatie zich tot het schema verhoudt (geen modus `revalidate`), is M24-9.
+
 ## Secrets (eigenaar per secret: #7 Pro-token, #19 wachtwoord, #20 LUKS)
 
 - Secrets nooit in argumenten, omgevingsvariabelen van subprocessen, configuratie, logs of
@@ -332,3 +384,5 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 - **(M8)** Een `--pro-token-file` moet eigendom zijn van root (contract Secrets); een
   tokenbestand van de gewone gebruiker wordt nu geweigerd.
 - **(M9)** Exitcode 2 als een bevestiging nodig is zonder terminal en zonder `--yes`.
+- **(M24-1–M24-9)** Herstart en hervalidatie (#24): zie
+  [ARCHITECTURE.md](ARCHITECTURE.md#herstart-en-hervalidatie).

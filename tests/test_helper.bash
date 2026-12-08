@@ -30,7 +30,8 @@ setup_sandbox() {
 
     # Testmap met markeringsbestand; niet schrijfbaar voor groep of anderen.
     export PRIMOUS_TEST_ROOT="$BATS_TEST_TMPDIR/root"
-    mkdir -p "$PRIMOUS_TEST_ROOT"/etc "$PRIMOUS_TEST_ROOT"/var/lib/usg "$PRIMOUS_TEST_ROOT"/var/run
+    mkdir -p "$PRIMOUS_TEST_ROOT"/etc "$PRIMOUS_TEST_ROOT"/var/lib/usg "$PRIMOUS_TEST_ROOT"/var/run \
+        "$PRIMOUS_TEST_ROOT"/proc/sys/kernel/random
     chmod 755 "$PRIMOUS_TEST_ROOT"
     touch "$PRIMOUS_TEST_ROOT/.primous-test-root"
     ETC="$PRIMOUS_TEST_ROOT/etc"
@@ -38,6 +39,12 @@ setup_sandbox() {
     REBOOT_REQUIRED="$PRIMOUS_TEST_ROOT/var/run/reboot-required"
     USG_DIR="$PRIMOUS_TEST_ROOT/var/lib/usg"
     RUN_DIR="$PRIMOUS_TEST_ROOT/run/primous"
+    STATE_DIR="$PRIMOUS_TEST_ROOT/var/lib/primous"
+    MARKER="$STATE_DIR/pending-revalidation"
+    BOOT_ID_FILE="$PRIMOUS_TEST_ROOT/proc/sys/kernel/random/boot_id"
+    UNIT_FILE="$ETC/systemd/system/primous-revalidate.service"
+    # Boot-ID van de "huidige" boot; new_boot simuleert een herstart (#24).
+    echo "11111111-2222-3333-4444-555555555555" >"$BOOT_ID_FILE"
 
     # Uitgangssituatie zoals USG die achterlaat: base chains met policy accept.
     printf 'flush ruleset\ntable inet filter {}\ninclude "/etc/inet-filter.rules"\n' >"$ETC/nftables.conf"
@@ -67,6 +74,12 @@ run_bootstrap_tty() {
 }
 
 pro_attached() { touch "$MOCK_STATE/attached"; }
+
+# Simuleert een herstart: nieuw boot-ID, reboot-required verdwijnt (tmpfs).
+new_boot() {
+    echo "99999999-8888-7777-6666-555555555555" >"$BOOT_ID_FILE"
+    rm -f "$REBOOT_REQUIRED" "$REBOOT_REQUIRED.pkgs"
+}
 usg_enabled() { touch "$MOCK_STATE/usg_enabled"; }
 
 # Tokenbestand met veilige rechten (600, eigenaar: de uitvoerende gebruiker).

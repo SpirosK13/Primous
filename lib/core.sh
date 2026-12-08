@@ -216,12 +216,19 @@ core_cleanup_add() { _PRIMOUS_CLEANUP+=("$1"); }
 
 core_reboot_reason() { PRIMOUS_REBOOT_REASONS+=("$1"); }
 
-core_on_exit() {
-    local rc=$? path
-    set +e
+# Ruimt de geregistreerde tijdelijke bestanden nu op (ook vóór een herstart, #24).
+core_cleanup_run() {
+    local path
     for path in "${_PRIMOUS_CLEANUP[@]}"; do
         rm -rf -- "$path"
     done
+    _PRIMOUS_CLEANUP=()
+}
+
+core_on_exit() {
+    local rc=$?
+    set +e
+    core_cleanup_run
     if [[ $rc -ne 0 ]]; then
         case "$_PRIMOUS_PHASE" in
             preflight)

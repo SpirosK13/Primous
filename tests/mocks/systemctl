@@ -1,8 +1,26 @@
 #!/usr/bin/env bash
-# Nep-'systemctl' voor de unittests. Toestand: nftables_inactive.
+# Nep-'systemctl' voor de unittests. Toestand in $MOCK_STATE:
+#   nftables_inactive  'is-active --quiet nftables' meldt inactief
+#   reboot_fails       'systemctl reboot' mislukt (code 1)
+#   enable_fails       'systemctl enable' mislukt (code 1)
+# Bij 'reboot' wordt de inhoud van de lockmap vastgelegd in $MOCK_STATE/run_at_reboot
+# (controle: geen tijdelijke geheimen meer vóór de herstart, #24).
 printf 'systemctl %s\n' "$*" >>"$MOCK_LOG"
 if [[ "$*" == "is-active --quiet nftables" ]]; then
     [[ -f "$MOCK_STATE/nftables_inactive" ]] && exit 3
     exit 0
 fi
+case "${1:-}" in
+    reboot)
+        shopt -s nullglob dotglob
+        : >"$MOCK_STATE/run_at_reboot"
+        for f in "$PRIMOUS_TEST_ROOT"/run/primous/*; do
+            printf '%s\n' "${f##*/}" >>"$MOCK_STATE/run_at_reboot"
+        done
+        [[ -f "$MOCK_STATE/reboot_fails" ]] && exit 1
+        ;;
+    enable)
+        [[ -f "$MOCK_STATE/enable_fails" ]] && exit 1
+        ;;
+esac
 exit 0
