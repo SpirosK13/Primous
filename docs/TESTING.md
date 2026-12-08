@@ -131,6 +131,40 @@ artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait
 Op een eigen machine eerst `--audit-only`, daarna met een snapshot de volledige run,
 herstarten en het dagelijkse werk controleren.
 
+### Logging en rapportage (#11)
+
+> Alleen op de voorbereidende branch van [#11](https://github.com/SpirosK13/Primous/issues/11);
+> nog niet op `main`. De bibliotheken worden nog niet door `bootstrap.sh` gebruikt.
+
+Drie bats-bestanden draaien in de check `bats` (geen workflowwijziging nodig). Ze werken in
+`BATS_TEST_TMPDIR` via `PRIMOUS_TEST_ROOT`, zonder root en zonder VM; tests die een gewone
+gebruiker vereisen worden als root overgeslagen.
+
+- `tests/log.bats` (`lib/log.sh`): map `0700` en bestand `0600`, herstel van te ruime
+  rechten, weigering van symlinks, ongeldige run-ID's, bestaande logbestanden en afwijkende
+  `PRIMOUS_LOG_DIR`; 300 unieke run-ID's; regelformaat; UTC ongeacht `TZ` en locale
+  (`nl_NL.UTF-8`, `Asia/Tokyo`); redactie in bestand en terminal, ook via subprocessen
+  (stdout en stderr), met behoud van de exitcode; meerregelige secrets, afgebroken en
+  ingekorte fragmenten en geneste secrets; weigering van registratie in een pijplijn; geen
+  secret in de omgeving van subprocessen of in xtrace-uitvoer; onschadelijk gemaakte
+  stuurtekens en geen nepregels.
+- `tests/report.bats` (`lib/py/report.py`, `policy/report.schema.json`): rechten van werk- en
+  eindbestand; succes-, waarschuwings- en foutscenario's; kritieke fouten blijven niet-nul
+  en blokkeren `validated`, geldige CIS-afwijkingen (`severity: warning`) niet; `finalize`
+  na een fout, zonder eindstatus, zonder `init` en met een corrupt of ongeldig werkbestand
+  (noodrapport, exitcode 1); ongeldige rapporten (o.a. onbekende velden, verkeerde
+  `schema_version`, niet-UTC-tijdstempels, interne statussen in het eindrapport, `NaN`,
+  `Infinity`, dubbele sleutels); uitbreidbaarheid met een nieuwe modulesectie; B6 (geen
+  DNS-queries); geen secretvelden; klokvertrouwen (B5); locale- en tijdzone-onafhankelijkheid.
+- `tests/retention.bats` (bewaarbeleid): 90 dagen als standaard, `--days`, `--dry-run`, de
+  lopende uitvoering blijft, wijzigingstijd in de toekomst, symlinks, te ruime maprechten,
+  onbekende inhoud, samenspel met de bestanden van `log.sh` en `report.py`, en de
+  systemd-units (inclusief `systemd-analyze verify` als dat beschikbaar is).
+
+Het vullen van statussen door de eindvalidatie en de hervalidatie na een herstart wordt
+getest in [#23](https://github.com/SpirosK13/Primous/issues/23) en
+[#24](https://github.com/SpirosK13/Primous/issues/24).
+
 ## Gepland
 
 > **Gepland.** Nog niet beschikbaar.

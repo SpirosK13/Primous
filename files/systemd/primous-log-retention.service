@@ -1,0 +1,39 @@
+# Primous: bewaarbeleid voor logs en rapporten (issue #11).
+# Installatie door de orchestrator (#7, integratie pending); het script
+# files/retention/primous-log-retention.py wordt geïnstalleerd als
+# /usr/local/sbin/primous-log-retention (0755 root:root).
+[Unit]
+Description=Primous: logs en rapporten ouder dan de bewaartermijn verwijderen
+Documentation=https://github.com/SpirosK13/Primous/blob/main/docs/ARCHITECTURE.md
+# De leeftijd hangt af van de systeemklok (B5): pas na tijdsynchronisatie.
+After=time-sync.target
+ConditionPathIsDirectory=/var/log/primous
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/primous-log-retention
+User=root
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log/primous -/var/lib/primous/runs
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources

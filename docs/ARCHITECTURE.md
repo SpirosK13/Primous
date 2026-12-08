@@ -41,7 +41,9 @@ en alleen de runtimebestanden (geen tests of tooling, zie `.gitattributes`). Zie
 5. **Afronden**: melden of een herstart nodig is.
 
 Logging naar bestand, configuratiebestanden, locking, driftcorrectie en eindvalidatie zijn
-in de huidige versie **niet** aanwezig.
+in de huidige versie **niet** aanwezig. Voor logging en het JSON-rapport zijn bibliotheken
+voorbereid die `bootstrap.sh` nog niet gebruikt; zie
+[Logging en rapportage (#11)](#logging-en-rapportage-11).
 
 ### Testhaken
 
@@ -147,6 +149,52 @@ De volledige tekst van de besluiten staat in Epic #6.
 | Documentatieproces | [#3](https://github.com/SpirosK13/Primous/issues/3) |
 | Versiebeheer en releases | [#4](https://github.com/SpirosK13/Primous/issues/4) |
 | Rulesets en Actions-beleid | [#5](https://github.com/SpirosK13/Primous/issues/5) |
+
+### Logging en rapportage (#11)
+
+> **Voorbereid, niet beschikbaar op `main`.** De bibliotheken staan op de voorbereidende
+> branch van [#11](https://github.com/SpirosK13/Primous/issues/11) en worden nog niet door
+> `bootstrap.sh` aangeroepen; de integratie in de orchestrator volgt via
+> [#7](https://github.com/SpirosK13/Primous/issues/7). De contracten staan in
+> [INTERFACES.md](INTERFACES.md#logging-eigenaar-11).
+
+| Pad | Rol |
+| --- | --- |
+| `lib/log.sh` | Logging per uitvoering naar `/var/log/primous/<run-id>.log` (UTC ISO 8601, INFO/WARN/ERROR), begrijpelijke terminaluitvoer en redactie van secrets, ook in subprocess-uitvoer |
+| `lib/py/report.py` | Werkbestand en JSON-eindrapport `/var/log/primous/<run-id>.json`, ook na fouten; bewaakt het statuscontract |
+| `policy/report.schema.json` | Geversioneerd rapportschema met uitbreidingspunt `sections.<module>` |
+| `files/retention/primous-log-retention.py` | Bewaarbeleid (voorlopig 90 dagen) |
+| `files/systemd/primous-log-retention.{service,timer}` | Dagelijkse, afgeschermde uitvoering van het bewaarbeleid |
+
+Samenhang: de orchestrator (#7) maakt het run-ID (`log_new_run_id`), start `log_init` en
+`report.py init`, registreert per module stappen en controles en roept aan het einde, ook
+na een fout, `report.py finalize` aan. De eindstatus komt van #23 en #24; #11 levert het
+schema en weigert inconsistente statussen (fail closed). Toekomstige deployscripts
+gebruiken dezelfde interface (gepland, zie
+[INTERFACES.md](INTERFACES.md#herbruikbare-interface-voor-deployscripts-gepland)).
+
+**Bewaarbeleid: validatie en afwijkingen.** De voorlopige standaard van 90 dagen is
+uitvoerbaar met een eigen opruimscript plus systemd-timer. Onderzochte alternatieven:
+
+- *logrotate* (dagelijks al actief op Ubuntu) is afgewezen: Primous schrijft per uitvoering
+  een nieuw bestand in plaats van één groeiend log. Met `rotate 0` en `minage 90`
+  verwijdert logrotate een nieuw bestand pas na de eerste registratie in zijn statusbestand,
+  en `logrotate -f` (handmatig forceren) negeert `minage` en verwijdert dan álle logs en
+  rapporten. Lokaal vastgesteld met logrotate 3.21.0 (Ubuntu 24.04).
+- *systemd-tmpfiles* (`d /var/log/primous 0700 root root 90d`) is afgewezen: de leeftijd
+  telt standaard ook toegangstijd en ctime mee (lezen of `chmod` verlengt de
+  bewaartermijn) en tmpfiles ruimt ook onbekende bestanden in de map op.
+
+Afwijkingen van precies 90 dagen, bewust aan de veilige kant: de leeftijd is de
+wijzigingstijd (een werkmap telt vanaf haar jongste bestand); de timer heeft tot een uur
+willekeurige vertraging en loopt na een gemiste dag bij de volgende start in
+(`Persistent=true`); bestanden met een wijzigingstijd in de toekomst, symlinks, bestanden
+van een andere eigenaar, werkmappen met onbekende inhoud en de lopende uitvoering blijven
+staan; bij te ruime maprechten verwijdert het script niets. De leeftijd hangt af van de
+systeemklok: een klok die te ver vooruit staat, kan logs te vroeg verwijderen. De dienst
+start daarom na `time-sync.target`; de betrouwbare klok zelf is eigendom van #18 (B5).
+Gevalideerd met unittests en `systemd-analyze verify`; de installatie en een echte
+timerrun op een VM volgen met de integratie (#7) en de VM-acceptatie (#25, #13).
 
 ### Buiten scope
 
