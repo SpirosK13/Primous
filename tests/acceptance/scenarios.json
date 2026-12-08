@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "release_scenarios": ["acceptance"],
+  "diagnostic_scenarios": [
+    "acceptance-bootstrap",
+    "acceptance-firewall",
+    "acceptance-second-run",
+    "acceptance-rollback",
+    "acceptance-reboot",
+    "acceptance-deployment-rules"
+  ],
+  "phases": [
+    {
+      "id": "lock",
+      "description": "Tweede gelijktijdige uitvoering wordt geweigerd (exitcode 4)",
+      "issues": [7, 12],
+      "needs_bootstrap": false
+    },
+    {
+      "id": "bootstrap",
+      "description": "Volledige bootstrap met --yes: exitcode 0, geen herstart zonder --reboot, JSON-status, B10-volgorde, baseline- en eindaudit, deploymentuitbreiding actief",
+      "issues": [7, 8, 9, 11, 23, 24],
+      "needs_bootstrap": true
+    },
+    {
+      "id": "firewall",
+      "description": "Noodzakelijke diensten (DNS/DNSSEC, NTS, APT) werken; algemeen web, DoH en plaintext DNS geweigerd; IPv4 en IPv6 waar beschikbaar",
+      "issues": [9, 17, 18, 21],
+      "needs_bootstrap": true
+    },
+    {
+      "id": "second_run",
+      "description": "Drift (FQDN, tijdzone, firewallregel) gecorrigeerd door een tweede volledige run met opnieuw de USG-fix; uitbreiding behouden",
+      "issues": [8, 12, 16, 15, 9],
+      "needs_bootstrap": true
+    },
+    {
+      "id": "rollback",
+      "description": "Ongeldige uitbreiding stopt in de preflight zonder wijzigingen; foutinjectie na wijzigingen wordt hersteld met status failed",
+      "issues": [9, 10],
+      "needs_bootstrap": true
+    },
+    {
+      "id": "reboot",
+      "description": "Herstart met --reboot, hervalidatie en post-reboot-audit; identiteit, firewall en uitbreiding behouden",
+      "issues": [8, 15, 16, 24],
+      "needs_bootstrap": true
+    }
+  ]
+}

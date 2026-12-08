@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "run_id": "20261208T100000Z-0123abcd",
+  "primous_version": "0.2.0",
+  "mode": "full",
+  "os": {
+    "id": "ubuntu",
+    "version_id": "24.04"
+  },
+  "started_at": "2026-12-08T10:00:00Z",
+  "finished_at": "2026-12-08T10:30:00Z",
+  "duration_seconds": 1800,
+  "clock": {
+    "trust": "nts"
+  },
+  "status": "validated",
+  "steps": [
+    {
+      "id": "config",
+      "status": "ok",
+      "started_at": "2026-12-08T10:00:00Z",
+      "finished_at": "2026-12-08T10:00:30Z",
+      "message": ""
+    },
+    {
+      "id": "preflight",
+      "status": "ok",
+      "started_at": "2026-12-08T10:01:00Z",
+      "finished_at": "2026-12-08T10:01:30Z",
+      "message": ""
+    },
+    {
+      "id": "backup",
+      "status": "ok",
+      "started_at": "2026-12-08T10:02:00Z",
+      "finished_at": "2026-12-08T10:02:30Z",
+      "message": ""
+    },
+    {
+      "id": "netprep",
+      "status": "ok",
+      "started_at": "2026-12-08T10:03:00Z",
+      "finished_at": "2026-12-08T10:03:30Z",
+      "message": ""
+    },
+    {
+      "id": "pro",
+      "status": "ok",
+      "started_at": "2026-12-08T10:04:00Z",
+      "finished_at": "2026-12-08T10:04:30Z",
+      "message": ""
+    },
+    {
+      "id": "packages",
+      "status": "ok",
+      "started_at": "2026-12-08T10:05:00Z",
+      "finished_at": "2026-12-08T10:05:30Z",
+      "message": ""
+    },
+    {
+      "id": "usg",
+      "status": "ok",
+      "started_at": "2026-12-08T10:06:00Z",
+      "finished_at": "2026-12-08T10:06:30Z",
+      "message": ""
+    },
+    {
+      "id": "cis",
+      "status": "ok",
+      "started_at": "2026-12-08T10:07:00Z",
+      "finished_at": "2026-12-08T10:07:30Z",
+      "message": ""
+    },
+    {
+      "id": "cis_baseline",
+      "status": "ok",
+      "started_at": "2026-12-08T10:08:00Z",
+      "finished_at": "2026-12-08T10:08:30Z",
+      "message": ""
+    },
+    {
+      "id": "locale",
+      "status": "ok",
+      "started_at": "2026-12-08T10:09:00Z",
+      "finished_at": "2026-12-08T10:09:30Z",
+      "message": ""
+    },
+    {
+      "id": "fqdn",
+      "status": "ok",
+      "started_at": "2026-12-08T10:10:00Z",
+      "finished_at": "2026-12-08T10:10:30Z",
+      "message": ""
+    },
+    {
+      "id": "dns",
+      "status": "ok",
+      "started_at": "2026-12-08T10:11:00Z",
+      "finished_at": "2026-12-08T10:11:30Z",
+      "message": ""
+    },
+    {
+      "id": "nts",
+      "status": "ok",
+      "started_at": "2026-12-08T10:12:00Z",
+      "finished_at": "2026-12-08T10:12:30Z",
+      "message": ""
+    },
+    {
+      "id": "apt_sources",
+      "status": "ok",
+      "started_at": "2026-12-08T10:13:00Z",
+      "finished_at": "2026-12-08T10:13:30Z",
+      "message": ""
+    },
+    {
+      "id": "auto_updates",
+      "status": "ok",
+      "started_at": "2026-12-08T10:14:00Z",
+      "finished_at": "2026-12-08T10:14:30Z",
+      "message": ""
+    },
+    {
+      "id": "firewall",
+      "status": "ok",
+      "started_at": "2026-12-08T10:15:00Z",
+      "finished_at": "2026-12-08T10:15:30Z",
+      "message": ""
+    },
+    {
+      "id": "password",
+      "status": "skipped",
+      "started_at": "2026-12-08T10:16:00Z",
+      "finished_at": "2026-12-08T10:16:30Z",
+      "message": ""
+    },
+    {
+      "id": "luks",
+      "status": "skipped",
+      "started_at": "2026-12-08T10:17:00Z",
+      "finished_at": "2026-12-08T10:17:30Z",
+      "message": ""
+    },
+    {
+      "id": "cis_audit",
+      "status": "warning",
+      "started_at": "2026-12-08T10:18:00Z",
+      "finished_at": "2026-12-08T10:18:30Z",
+      "message": ""
+    },
+    {
+      "id": "validation",
+      "status": "ok",
+      "started_at": "2026-12-08T10:19:00Z",
+      "finished_at": "2026-12-08T10:19:30Z",
+      "message": ""
+    },
+    {
+      "id": "report",
+      "status": "ok",
+      "started_at": "2026-12-08T10:20:00Z",
+      "finished_at": "2026-12-08T10:20:30Z",
+      "message": ""
+    },
+    {
+      "id": "reboot",
+      "status": "ok",
+      "started_at": "2026-12-08T10:21:00Z",
+      "finished_at": "2026-12-08T10:21:30Z",
+      "message": ""
+    }
+  ],
+  "checks": [
+    {
+      "module": "cis_baseline",
+      "id": "audit-volledig",
+      "severity": "critical",
+      "ok": true,
+      "detail": "XCCDF-resultaat volledig"
+    },
+    {
+      "module": "cis_baseline",
+      "id": "xccdf_rule_a",
+      "severity": "warning",
+      "ok": false,
+      "detail": "afwijking"
+    },
+    {
+      "module": "cis_audit",
+      "id": "audit-volledig",
+      "severity": "critical",
+      "ok": true,
+      "detail": "XCCDF-resultaat volledig"
+    },
+    {
+      "module": "cis_audit",
+      "id": "xccdf_rule_a",
+      "severity": "warning",
+      "ok": false,
+      "detail": "geldige CIS-afwijking"
+    },
+    {
+      "module": "firewall",
+      "id": "ruleset-actief",
+      "severity": "critical",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "recovery": [],
+  "reboot": {
+    "required": false,
+    "reasons": []
+  },
+  "sections": {
+    "cis_audit": {
+      "comparison": {
+        "regressions": [],
+        "improvements": [],
+        "unchanged": 1
+      }
+    }
+  }
+}
