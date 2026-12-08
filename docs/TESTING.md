@@ -126,6 +126,27 @@ artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait
 `cis (fix)` op `main` is voor hardeningwijzigingen een voorwaarde voor een release (zie
 [Releasegate](#releasegate)).
 
+### Configuratie (#14)
+
+`tests/config.bats` (check `bats`) test het configuratieschema, de parser
+`lib/py/config.py` en `lib/config.sh` met geldige, ongeldige en kwaadaardige invoer:
+dubbele en onbekende sleutels, `NaN`/`Infinity`, drijvende komma, shell-metatekens
+(die nooit worden uitgevoerd), extreem grote en diep geneste invoer, stuur- en
+bidi-tekens, secretvelden, verkeerde rechten, symlinks, FIFO's en harde links,
+verzwakking van vergrendelde eisen, de eerste en herhaalde run (interactief en
+`--yes`) en schemaversies. `tests/py/test_config.py` (aangeroepen vanuit
+`tests/config.bats`) test migraties met voorbeeldmigraties, de eigenaarcontrole en de
+afscherming van de testcontext.
+
+De tests gebruiken alleen een tijdelijke testmap (`PRIMOUS_TEST_ROOT`, zie
+[INTERFACES.md](INTERFACES.md#testcontext)); `/etc/primous` wordt nooit aangeraakt.
+Omdat `PRIMOUS_TEST_ROOT` bij uitvoering als root bewust wordt geweigerd, draaien ze als
+gewone gebruiker (zoals in CI) en worden ze als root overgeslagen met een melding. Lokaal
+als root testen kan met bijvoorbeeld
+`setpriv --reuid=65534 --regid=65534 --clear-groups bats tests/config.bats`.
+
+`bootstrap.sh` gebruikt de configuratie nog niet; de integratie volgt in #7 en #10.
+
 ### Acceptatie vóór een release
 
 Op een eigen machine eerst `--audit-only`, daarna met een snapshot de volledige run,

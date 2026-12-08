@@ -106,6 +106,20 @@ een pull request.
   `cis_level1_workstation` toe, zonder tailoring.
 - Na de hardening is een herstart nodig.
 
+## Configuratie (gepland)
+
+> **Gepland.** Nog niet beschikbaar in `bootstrap.sh`; zie issue
+> [#14](https://github.com/SpirosK13/Primous/issues/14).
+
+Primous krijgt een centrale configuratie in Git (`policy/`) en een lokale gewenste
+configuratie in `/etc/primous/bootstrap.json` (alleen schrijfbaar door root). Bij de
+eerste uitvoering is de FQDN verplicht: interactief gevraagd, of bij `--yes` uit een
+vooraf aangeleverde configuratie. Latere uitvoeringen hergebruiken de opgeslagen
+configuratie. Centrale beveiligingseisen (bijv. DNS over TLS, DNSSEC en uitsluitend NTS)
+zijn lokaal niet af te zwakken, en wachtwoorden, passphrases en tokens horen nooit in
+configuratie. Schema, standaardwaarden en parser zijn voorbereid; het contract staat in
+[docs/INTERFACES.md](docs/INTERFACES.md#configuratie-eigenaar-14).
+
 ## Documentatie
 
 | Document | Inhoud |

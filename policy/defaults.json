@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "locale": {
+    "system": "en_US.UTF-8",
+    "regional": "nl_NL.UTF-8",
+    "timezone": "Europe/Amsterdam",
+    "keyboard": {
+      "layout": "us",
+      "variant": "intl",
+      "model": "pc105"
+    },
+    "rtc_utc": true
+  },
+  "dns": {
+    "approved_providers": ["quad9_unfiltered", "restena", "digitalcourage"],
+    "providers": ["quad9_unfiltered", "restena", "digitalcourage"],
+    "dot": true,
+    "dnssec": true,
+    "plaintext_fallback": false,
+    "ecs": false,
+    "filtering": false,
+    "query_logging": false,
+    "llmnr": false,
+    "mdns": false
+  },
+  "nts": {
+    "approved_providers": ["timenl", "netnod", "ptb"],
+    "providers": ["timenl", "netnod", "ptb"],
+    "sources_per_provider": 2,
+    "min_sources": 3,
+    "nts_only": true,
+    "certificate_validation": true,
+    "insecure_fallback": false
+  },
+  "apt": {
+    "https_only": true,
+    "signature_verification": true,
+    "unauthorized_ppas": false
+  },
+  "updates": {
+    "security_updates": true,
+    "regular_updates": false,
+    "automatic_reboot": false
+  },
+  "firewall": {
+    "input_policy": "drop",
+    "output_policy": "drop",
+    "forward_policy": "drop",
+    "general_web_access": false
+  },
+  "limits": {
+    "dns_failover_failures": 3,
+    "dns_failback_successes": 5,
+    "log_retention_days": 90,
+    "min_free_disk_mib": null
+  },
+  "timeouts": {
+    "dns_health_interval_seconds": 60,
+    "nts_sync_seconds": null,
+    "validation_seconds": null
+  }
+}
