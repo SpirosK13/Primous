@@ -42,6 +42,11 @@ behandeld.
   *Release* heeft `contents: write`, uitsluitend met `GITHUB_TOKEN` (geen PAT of GitHub
   App-credential), en alleen na de releasegate op een commit van `main`. Er wordt niets
   naar `main` geschreven. Zie [CONTRIBUTING.md](CONTRIBUTING.md#versiebeheer).
+- **Beschermde refs als code.** De Rulesets voor `main` en `v*`-tags zijn vastgelegd in
+  `.github/rulesets/` en worden alleen-lezend gecontroleerd met
+  `scripts/check_rulesets.py`. Wijzigingen lopen via een PR en worden daarna door de
+  maintainer toegepast; zie [CONTRIBUTING.md](CONTRIBUTING.md#rulesets-als-code). Geen
+  bypass-actoren.
 - **Archief controleren.** Controleer een gedownload distributiearchief met het
   bijbehorende `.sha256`-bestand (`sha256sum -c`).
 - **Minimale rechten in workflows.** Elke workflow declareert `permissions`; GitHub Actions
@@ -52,6 +57,12 @@ behandeld.
 ## Bekende grenzen van de huidige versie
 
 - `usg fix` heeft geen automatische 'ongedaan maken'; maak vooraf een back-up of snapshot.
+- Het **aanmaken** van `v*`-tags is niet beperkt tot het releasemechanisme. Iemand met
+  schrijfrechten, of een workflow met `contents: write`, kan een releasetag maken.
+  Wijzigen en verwijderen zijn wel geblokkeerd. Met uitsluitend `GITHUB_TOKEN` (besluit
+  B2) is dit naar verwachting niet af te dwingen; het is gerapporteerd aan de maintainer
+  (issue [#5](https://github.com/SpirosK13/Primous/issues/5),
+  [onderzoek](docs/research/release-tagbescherming.md)).
 - De huidige firewall staat alle nieuwe uitgaande verbindingen toe. Een strikt
   default-deny-beleid voor uitgaand verkeer is gepland in
   [#9](https://github.com/SpirosK13/Primous/issues/9).

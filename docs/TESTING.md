@@ -116,6 +116,20 @@ een vaste afzender (`{"context", "creator"}`); statussen van andere afzenders te
 niet. Kies daarvoor een afzender die alleen vertrouwde code kan gebruiken (bijv. een
 eigen GitHub App), niet `github-actions[bot]`, die iedere workflow kan zijn.
 
+### Rulesets
+
+`tests/check_rulesets.bats` (check `bats`) test
+[`scripts/check_rulesets.py`](../scripts/check_rulesets.py) met fixtures in
+`tests/fixtures/rulesets/`. Positieve scenario's zijn conforme Rulesets en volgorde die er
+niet toe doet. Negatieve scenario's zijn onder meer extra bypass-actoren, ontbrekende
+regels of checks, checks zonder vaste bron, niet-strikte checks, extra merge-methoden,
+evaluatiemodus, gewijzigde tagpatronen, extra of ontbrekende Rulesets en ongeldige of
+onvolledige invoer. Daarnaast is er een momentopname van de live toestand van
+2026-12-08. Een statische test bewaakt dat alleen de jobs `release` en `herstel`
+schrijfrechten hebben. De controle van de echte instellingen gebeurt handmatig door de
+maintainer (zie [Rulesets als code](../CONTRIBUTING.md#rulesets-als-code)); de proef voor
+de tagbescherming staat in [het onderzoek](research/release-tagbescherming.md#5-proef-voor-de-maintainer).
+
 ### Handmatige CIS-integratietest
 
 De workflow *Integratie CIS (Ubuntu Pro)* koppelt een GitHub-runner tijdelijk aan Ubuntu
