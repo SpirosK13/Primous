@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # bootstrap.sh — centrale orchestrator van Primous. Voert standaard de volledige
 # verplichte keten uit (preflight, één bevestiging, Ubuntu Pro, apt-updates, CIS
-# Level 1 Workstation via USG, firewall, CIS-audit); zie docs/ARCHITECTURE.md.
+# Level 1 Workstation via USG, CIS-baseline-audit, firewall, CIS-eindaudit met
+# vergelijking); zie docs/ARCHITECTURE.md.
 #
 # Gebruik: ./bootstrap.sh [opties]   (vraagt zelf om sudo indien nodig)
 #
@@ -36,6 +37,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/lock.sh"
 # shellcheck source=lib/pro.sh
 . "$SCRIPT_DIR/lib/pro.sh"
+# shellcheck source=lib/cis.sh
+. "$SCRIPT_DIR/lib/cis.sh"
 
 # --- De keten ------------------------------------------------------------------
 # Eén geordende lijst in de runtimevolgorde van Epic #6. Per regel:
@@ -54,7 +57,7 @@ readonly CHAIN=(
     "packages      module  #7  full,audit"
     "usg           module  #8  full,audit"
     "cis           module  #8  full"
-    "cis_baseline  gepland #8  full"
+    "cis_baseline  module  #8  full"
     "locale        gepland #15 full"
     "fqdn          gepland #16 full"
     "dns           gepland #17 full"

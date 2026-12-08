@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Nep-'usg' voor de unittests. Schrijft bij 'audit' een XCCDF-rapport zoals
-# OpenSCAP/USG dat doet. Toestand in $MOCK_STATE:
+# Nep-'usg' voor de unittests. 'usg audit PROFIEL --results-file F --html-file H' schrijft
+# een XCCDF-resultaatbestand (tests/fixtures/cis/render_results.py) zoals USG/OpenSCAP;
+# standaard slagen alle geselecteerde regels. Zoals de echte USG geeft 'usg audit' ook
+# bij niet-geslaagde regels exitcode 0. Toestand in $MOCK_STATE:
 #   fix_fails            usg fix mislukt (code 3)
-#   audit_fails          één regel niet geslaagd (code 1, geldig rapport)
-#   audit_rule_error     één regel met uitslag 'error' (code 0)
 #   audit_error          audit niet uitgevoerd (code 1, geen rapport)
+#   audit_error_report   code 1, maar wel een geldig rapport (USG/OpenSCAP-fout)
 #   audit_no_report      code 0, maar geen rapport
 #   audit_html_only      alleen een HTML-rapport, geen XML
 #   audit_empty_report   leeg XML-bestand
-#   audit_partial_report afgebroken XML-bestand
-#   audit_no_results     geldige XML zonder uitgevoerde regels
+#   audit_symlink        resultaatpad is een symlink naar een geldig rapport
+#   audit_world_readable rapport met rechten 644
+#   render_args          extra argumenten voor render_results.py (één per regel), elke audit
+#   render_args.N        idem, alleen voor de N-de audit van deze test
 printf 'usg %s\n' "$*" >>"$MOCK_LOG"
 has() { [[ -f "$MOCK_STATE/$1" ]]; }
 
@@ -18,39 +21,50 @@ if [[ "${1:-}" == "fix" ]] && has fix_fails; then
 fi
 [[ "${1:-}" == "audit" ]] || exit 0
 
+n=$(($(cat "$MOCK_STATE/audit_count" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$MOCK_STATE/audit_count"
+
+results="" html=""
+shift 2
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --results-file) results="$2" && shift ;;
+        --html-file) html="$2" && shift ;;
+        *) echo "usg: onbekende optie $1" >&2 && exit 2 ;;
+    esac
+    shift
+done
+[[ -n "$results" && -n "$html" ]] || exit 0
+
 if has audit_error; then
     echo "usg: fout bij uitvoeren" >&2
     exit 1
 fi
 has audit_no_report && exit 0
-
-dir="$PRIMOUS_TEST_ROOT/var/lib/usg"
-touch "$dir/usg-report-test.html"
+(umask 077 && echo "<html></html>" >"$html")
 has audit_html_only && exit 0
-
-xml="$dir/usg-results-test.xml"
-rule() { printf '    <rule-result idref="%s"><result>%s</result></rule-result>\n' "$1" "$2"; }
 if has audit_empty_report; then
-    : >"$xml"
-elif has audit_partial_report; then
-    printf '<?xml version="1.0"?>\n<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2">\n  <TestResult>\n    <rule-result idref="r1"><result>pa' >"$xml"
-else
-    {
-        echo '<?xml version="1.0"?>'
-        echo '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2">'
-        echo '  <TestResult>'
-        if has audit_no_results; then
-            rule r0 notselected
-        else
-            rule r1 pass
-            rule r2 pass
-            rule r3 notapplicable
-            has audit_fails && rule r4 fail
-            has audit_rule_error && rule r5 error
-        fi
-        echo '  </TestResult>'
-        echo '</Benchmark>'
-    } >"$xml"
+    (umask 077 && : >"$results")
+    exit 0
 fi
-has audit_fails && exit 1
+
+fixtures="$(dirname "$(realpath "$0")")/../fixtures/cis"
+args=(--set partition_for_var_tmp=pass --set grub2_password=pass --set sshd_limit_user_access=pass)
+if grep -qx -- --all "$MOCK_STATE"/render_args* 2>/dev/null; then
+    args=()
+fi
+for f in "$MOCK_STATE/render_args" "$MOCK_STATE/render_args.$n"; do
+    [[ -f "$f" ]] || continue
+    while IFS= read -r line; do
+        args+=("$line")
+    done <"$f"
+done
+target="$results"
+if has audit_symlink; then
+    target="$MOCK_STATE/elders.xml"
+    ln -s "$target" "$results"
+fi
+python3 -I "$fixtures/render_results.py" "$target" "${args[@]}"
+has audit_world_readable && chmod 644 "$target"
+has audit_error_report && exit 1
 exit 0

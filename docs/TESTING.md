@@ -28,6 +28,17 @@ uitbreidingen. Lokale commando's staan in
   Pro-token nooit in argumenten, de omgeving van subprocessen of de uitvoer; de lock
   (tweede uitvoering geweigerd met exitcode 4, geen verouderde lock); de afscherming van
   de testhaken; het modulecontract.
+- `tests/cis.bats` en de CIS-tests in `tests/bootstrap.bats` (#8): het CIS-beleid
+  (`policy/cis.json`), de validatie van XCCDF-resultaten met fixtures
+  (`tests/fixtures/cis/`: een synthetisch voorbeeldrapport en `render_results.py` voor
+  varianten) en de nep-`usg`. Getest worden onder meer alle XCCDF-uitslagtypen; geldige
+  audits met en zonder afwijkingen; oude, verkeerde (profiel, tailoring, ander systeem),
+  lege, afgebroken, structureel onvolledige en uitsluitend niet-beoordeelde rapporten;
+  een niet-nul exitcode van `usg`; rechten en symlinks; de volgorde fix → baseline →
+  firewall → eindaudit, ook bij twee opeenvolgende runs; de vergelijking per regel
+  (regressies, verbeteringen, bestaande en bewuste afwijkingen, onzekerheid, andere
+  regelset) en de herauditinterface na herstart. Het synthetische rapport wordt vervangen
+  door een geschoond echt rapport zodra #25 echte USG-runs levert.
 - `tests/policy.bats`: de lezer van het centrale beleid (`lib/py/policy.py`), ook met
   ongeldige invoer (dubbele of onbekende sleutels, `NaN`, niet-LTS-versies, symlinks).
 - Iedere test maakt een eigen testmap met het markeringsbestand `.primous-test-root` en
@@ -136,7 +147,8 @@ eigen GitHub App), niet `github-actions[bot]`, die iedere workflow kan zijn.
 ### Handmatige CIS-integratietest
 
 De workflow *Integratie CIS (Ubuntu Pro)* koppelt een GitHub-runner tijdelijk aan Ubuntu
-Pro, draait `--audit-only` of de volledige hardening, bewaart het USG-rapport 7 dagen als
+Pro, draait `--audit-only` of de volledige hardening, bewaart de USG-rapporten
+(`/var/lib/usg`) en de Primous-auditrapporten (`/var/lib/primous/cis`) 7 dagen als
 artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait alleen op
 `main` en krijgt het secret `PRO_TOKEN` uitsluitend via de beschermde environment
 `ubuntu-pro` (zie [CONTRIBUTING.md](../CONTRIBUTING.md#environment-ubuntu-pro-ubuntu-pro-token)). De job heet `cis (audit-only)` of `cis (fix)`; een geslaagde

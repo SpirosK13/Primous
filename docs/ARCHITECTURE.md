@@ -12,6 +12,11 @@ staan in [INTERFACES.md](INTERFACES.md).
 > [#7](https://github.com/SpirosK13/Primous/issues/7). Zolang die pull request niet is
 > gemerged, is `bootstrap.sh` op `main` nog één script dat alle stappen zelf uitvoert,
 > met 20.04 in de lijst van ondersteunde versies en zonder `--module`.
+>
+> De CIS-baseline-audit, de validatie van het XCCDF-rapport, de vergelijking per regel
+> en de herauditinterface zijn voorbereid in de pull request van
+> [#8](https://github.com/SpirosK13/Primous/issues/8), gestapeld op die van #7; ook die
+> zijn niet beschikbaar op `main`.
 
 ## Huidige situatie
 
@@ -23,12 +28,15 @@ staan in [INTERFACES.md](INTERFACES.md).
 | `lib/core.sh` | Runtimecontext, uitvoerings-ID, exitcodes, terminaluitvoer, afgeschermde testhaken en controle van secretbestanden |
 | `lib/lock.sh` | Lokale locking met `flock` (zie [Locking](#locking)) |
 | `lib/pro.sh` | Alleen-lezende hulpfuncties voor Ubuntu Pro en USG en het vaste CIS-profiel |
+| `lib/cis.sh` | CIS-auditfasen, opslag per uitvoering, vergelijking per regel en herauditinterface (#8) |
 | `lib/py/policy.py` | Strikte lezer van het centrale beleid in `policy/` (`python3 -I`) |
+| `lib/py/cis_results.py` | Validatie van XCCDF-resultaten van USG en vergelijking van audits (`python3 -I`, #8) |
 | `modules/<id>.sh` | Eén module per verantwoordelijkheid (zie [Modules](#modules)) |
 | `policy/ubuntu-support.json` | Centrale lijst van Ubuntu LTS-versies (B1) |
 | `policy/preflight.json` | Voorlopige preflight-grenswaarden voor vrije schijfruimte |
+| `policy/cis.json` | Vast CIS-profiel zonder tailoring, volledigheidsdrempel en voorgestelde bewuste afwijkingen (#8) |
 | `files/nftables/inet-filter.rules` | Firewallregels die na `usg fix` worden geïnstalleerd |
-| `tests/` | Unittests (bats), mocks en een CIS-controle voor de firewallregels |
+| `tests/` | Unittests (bats), mocks, XCCDF-fixtures en een CIS-controle voor de firewallregels |
 | `scripts/` | Ontwikkel- en releasetooling: documentatiecontroles, versiebeleid, releasegate en het bouwen van het distributiearchief |
 | `release/`, `.releaserc.json` | Configuratie en plugin voor semantic-release (versiebeleid, release notes, archief) en het herstel van een onvolledige release |
 | `.github/workflows/` | CI, Commitlint, documentatie, versiebeleid, handmatige CIS-integratietest en release |
@@ -82,7 +90,7 @@ eigenaar-issue maakt van zijn geplande fase een module bij de integratie.
 | 6 | `packages` | module | #7 | ja | ja |
 | 7 | `usg` | module | [#8](https://github.com/SpirosK13/Primous/issues/8) | ja | ja |
 | 8 | `cis` | module | #8 | ja | — |
-| 9 | `cis_baseline` | gepland | #8 | `not_implemented` | — |
+| 9 | `cis_baseline` | module | #8 | ja | — |
 | 10–15 | `locale`, `fqdn`, `dns`, `nts`, `apt_sources`, `auto_updates` | gepland | #15, #16, #17, #18, #21, #22 | `not_implemented` | — |
 | 16 | `firewall` | module | [#9](https://github.com/SpirosK13/Primous/issues/9) | ja | — |
 | 17–18 | `password`, `luks` | gepland | [#19](https://github.com/SpirosK13/Primous/issues/19), [#20](https://github.com/SpirosK13/Primous/issues/20) | `not_implemented` | — |
@@ -96,10 +104,12 @@ preflight-controles van wachtwoord (#19) en LUKS-doel (#20) als `preflight`-func
 module, en de status- en afrondingsfasen (#23, #11, #24). `PRIMOUS_ORIG_USER` en
 `PRIMOUS_ORIG_UID` zijn vóór de eerste module vastgelegd.
 
-De huidige uitvoering behoudt het bestaande gedrag: `usg fix`, daarna de firewall en
-daarna één CIS-audit. Die audit staat op de plaats van de definitieve audit; een
-afzonderlijke baseline-audit en de vergelijking per regel zijn gepland in #8. Er is geen
-USG-fix na de firewall.
+De CIS-fasen volgen de doelvolgorde: `usg fix` (`cis`), direct daarna de baseline-audit
+(`cis_baseline`), dan de Primous-configuratie (nu alleen de firewall) en tot slot de
+eindaudit met de vergelijking per regel (`cis_audit`). Er is geen USG-fix na de
+firewall; iedere volledige run voert de fix opnieuw uit (B10). De auditsemantiek staat in
+[CIS-audit](#cis-audit) en het contract in
+[INTERFACES.md](INTERFACES.md#cis-audit-en-auditvergelijking-eigenaar-8).
 
 **Netwerkvoorbereiding (beslispunt M5).** De fase `netprep` staat op de juiste plaats in
 de keten (vóór Pro en updates), maar is nog niet geïntegreerd. Ze meldt
@@ -116,9 +126,10 @@ vóór Pro en updates, zoals het modulecontract voorschrijft.
 | `pro` | Bestaande Pro-koppeling hergebruiken, anders koppelen met tokenbestand of interactief | `preflight` | #7 |
 | `packages` | `dpkg --audit` (preflight en validatie), `apt update`, `upgrade`, `dist-upgrade`, `autoremove --purge` | `preflight` | #7 |
 | `usg` | `pro enable usg` (indien nodig) en `usg` installeren of bijwerken | `pro` | #8 |
-| `cis` | `usg fix cis_level1_workstation`, zonder tailoring | `usg` | #8 |
+| `cis` | `usg fix cis_level1_workstation`, zonder tailoring; stopt bij een niet-nul exitcode | `usg` | #8 |
+| `cis_baseline` | Baseline-audit direct na de fix, afzonderlijk bewaard; onvolledig is een mislukte hardening | `cis` | #8 |
 | `firewall` | nftables standaard weigeren, met syntaxcontrole, back-up en terugzetten | `preflight` | #9 |
-| `cis_audit` | `usg audit` en validatie van het XCCDF-rapport | `usg` | #8 |
+| `cis_audit` | Eindaudit (of diagnostische audit), validatie van het XCCDF-rapport en vergelijking met de baseline | `usg` | #8 |
 | `reboot` | Melden of een herstart nodig is; herstart nooit zelf | — | #24 |
 
 `./bootstrap.sh --list-modules` toont dezelfde lijst (zonder root). De functies, de
@@ -145,6 +156,66 @@ terugval meer: niet-ondersteunde versies worden ook hier in de preflight geweige
 ontbrekende Pro-koppeling stopt de volledige run in de preflight en het interactieve
 Pro-menu biedt geen "CIS overslaan" meer. De CI-integratietest gebruikt
 `--module packages`. Het definitief verwijderen van de optie is beslispunt M4.
+
+### CIS-audit
+
+De exitcodes van `usg fix` en `usg audit` zijn onbetrouwbaar als uitkomst: USG voert het
+fixscript uit met iedere exitcode als toegestaan en geeft na een audit ook bij mislukte
+regels exitcode 0 (zie [USG-invloed](#usg-invloed-op-door-primous-beheerde-configuratie)).
+Primous bepaalt de uitkomst daarom zelf uit het XCCDF-resultaatbestand
+(`lib/py/cis_results.py`):
+
+- iedere audit schrijft naar een eigen pad per uitvoerings-ID en fase
+  (`/var/lib/primous/cis/<run-id>/<fase>/`, root-only), zodat oude, verkeerde of
+  afgebroken rapporten nooit meetellen;
+- het rapport moet bij deze uitvoering (tijdvenster), het vaste profiel (geen tailoring) en
+  dit systeem (hostnaam) horen en structureel volledig zijn;
+- geldig en volledig met afwijkingen: waarschuwing, exitcode 0; ontbrekend, ongeldig of
+  onvolledig: exitcode 1;
+- de eindaudit wordt per regel met de baseline vergeleken (regressies, verbeteringen,
+  bestaande en bewuste afwijkingen, onzekerheid); de post-reboot-audit (#24) met de
+  eindaudit.
+
+De exacte criteria, de indeling van de XCCDF-uitslagen en de interfaces staan in
+[INTERFACES.md](INTERFACES.md#cis-audit-en-auditvergelijking-eigenaar-8). Opname in het
+JSON-rapport volgt met #11 en meldt tot dan `not_implemented`.
+
+### USG-invloed op door Primous beheerde configuratie
+
+Vooronderzoek voor B10 (peildatum 2026-12-08). **BEWEZEN**: vastgesteld met een officiële
+bron. **AANNAME**: plausibel, niet met een primaire bron vastgesteld. **NOG TE TESTEN**:
+alleen met een VM-test vast te stellen (#25). De regelinhoud komt uit upstream
+ComplianceAsCode; USG bouwt uit een vastgepinde versie, dus per regel geldt AANNAME tot
+`usg generate-fix cis_level1_workstation` per versie op een VM is bekeken (NOG TE TESTEN).
+
+Bronnen: Ubuntu-documentatie USG (documentation.ubuntu.com/security/compliance/usg,
+2026-10-22), USG-pakketindex (esm.ubuntu.com/usg, 2026-12-08), USG-broncode
+(github.com/canonical/ubuntu-security-guide, branch `noble` commit `24e0007`, branch
+`jammy` commit `3a1557d`), ComplianceAsCode (commit `3227082`) en `oscap(8)`.
+
+| Onderwerp | Bevinding | Bewijs |
+| --- | --- | --- |
+| Beschikbaarheid | 22.04: `usg 22.04.19`, kanaal 1 (CIS v1.0.0) en 2 (v2.0.0); 24.04: `usg 24.04.9`, CIS v1.0.0; 26.04: geen USG-index (HTTP 404) | BEWEZEN |
+| Profielnaam | `cis_level1_workstation` is een alias voor kanaal 1; op 22.04 dus CIS v1.0.0 (M8-1) | BEWEZEN |
+| Default-tailoring | Zonder profiel gebruikt USG `/etc/usg/default-tailoring.xml`; Primous geeft altijd het profiel mee | BEWEZEN |
+| Exitcode `usg fix` | Fixscript met iedere exitcode toegestaan; alleen fouten in USG/OpenSCAP geven exitcode 1 | BEWEZEN |
+| Exitcode `usg audit` | OpenSCAP 0 en 2 geaccepteerd, dan exitcode 0, ook met mislukte regels | BEWEZEN |
+| Rapportpaden | Standaard `/var/lib/usg/usg-results-<JJJJMMDD.UUMM>.xml` (minuutresolutie); `--results-file`/`--html-file` mogelijk; `umask 077` | BEWEZEN (24.04-bron); 22.04 NOG TE TESTEN |
+| Formaat | XCCDF 1.2 `Benchmark` met `TestResult/rule-result`, geen ARF | BEWEZEN; velden `target` en tijden AANNAME |
+| Gelijktijdigheid | Exclusieve lock `/run/lock/usg.lock`; tweede aanroep faalt direct | BEWEZEN |
+| Firewall (#9) | `nftables` gekozen; `ufw` en `iptables-persistent` verwijderd; ontbrekende `inet filter`-tabel en base chains met `accept` toegevoegd; default deny niet geremedieerd; `nftables_rules_permanent` schrijft de actieve ruleset naar `/etc/inet-filter.rules` en past `/etc/nftables.conf` aan (zelfde paden als Primous, M8-5) | AANNAME; tijdelijke opening NOG TE TESTEN |
+| Tijdsynchronisatie (#18) | chrony uitgeschakeld, `systemd-timesyncd` ingeschakeld en geconfigureerd; NTS met chrony geeft blijvende afwijkingen (M8-4) | AANNAME |
+| PAM en wachtwoord (#19) | pwquality en pwhistory met `enforce_for_root`, faillock, yescrypt; `chage` 365/45 dagen op bestaande accounts (M8-8) | AANNAME |
+| sshd | o.a. `PermitRootLogin no`, `DisableForwarding yes`, beperkte algoritmen | AANNAME |
+| Logging | journald- en rsyslog-instellingen | AANNAME |
+| sysctl (#17) | o.a. IPv6 router advertisements niet accepteren; effect op SLAAC/RDNSS | NOG TE TESTEN |
+| Diensten en pakketten | Diverse serverdiensten verwijderd, o.a. `dnsmasq` | AANNAME |
+| APT, resolver, locales, unattended-upgrades | Geen remediatie in CIS Level 1 Workstation gevonden | AANNAME |
+| Herstart | USG vraagt na de fix om een herstart en een nieuwe audit (M8-7) | BEWEZEN |
+
+Gevolg voor de volgorde: na iedere fix past Primous zijn eigen configuratie opnieuw toe
+(firewall, later NTS, DNS en andere); de resulterende CIS-afwijkingen worden alleen als
+bewuste afwijking geteld als de maintainer ze in `policy/cis.json` goedkeurt.
 
 ### Ondersteunde Ubuntu-versies
 

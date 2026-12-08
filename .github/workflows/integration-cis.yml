@@ -80,6 +80,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/usg-report"
           sudo sh -c "cp -r /var/lib/usg/. '$RUNNER_TEMP/usg-report/'" || true
+          # Auditrapporten per uitvoering en fase van Primous (#8).
+          sudo sh -c "mkdir -p '$RUNNER_TEMP/usg-report/primous-cis' && cp -r /var/lib/primous/cis/. '$RUNNER_TEMP/usg-report/primous-cis/'" || true
           sudo chown -R "$(id -u)" "$RUNNER_TEMP/usg-report" || true
 
       - name: USG-rapport uploaden

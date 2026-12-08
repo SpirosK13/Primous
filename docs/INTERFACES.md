@@ -255,6 +255,135 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `/var/lib/primous/pending-revalidation` en voert die uit via een systemd-oneshot-dienst;
   die gebruikt dezelfde `validate`-functies en de lock `primous`.
 
+## CIS-audit en auditvergelijking (eigenaar #8)
+
+Voorbereid in de pull request van [#8](https://github.com/SpirosK13/Primous/issues/8),
+gestapeld op die van #7; niet beschikbaar op `main`. Onderbouwing en bewijsniveaus:
+[ARCHITECTURE.md](ARCHITECTURE.md#usg-invloed-op-door-primous-beheerde-configuratie).
+
+**Profiel en tailoring.** `policy/cis.json` legt het vaste profiel
+`cis_level1_workstation` en `"tailoring": "none"` vast (Epic #6); de lezer
+(`lib/py/cis_results.py policy`) weigert iedere andere waarde, en de preflight van
+`cis`, `cis_baseline` en `cis_audit` stopt als het beleid ongeldig is of afwijkt van
+`CIS_PROFILE` in `lib/pro.sh`. Primous geeft het profiel altijd expliciet mee, zodat een
+USG-default-tailoring (`/etc/usg/default-tailoring.xml`) nooit wordt gebruikt; bestaat die,
+dan volgt een waarschuwing **(M8-10)**.
+
+**Uitkomst nooit uit exitcodes.** `usg fix` en `usg audit` geven ook bij mislukte regels
+exitcode 0. Een niet-nul exitcode van `usg` betekent een fout in USG of OpenSCAP en is
+altijd fataal; een exitcode 0 bewijst niets. De uitkomst komt uitsluitend uit het
+XCCDF-resultaatbestand.
+
+**Fasen en opslag.** Iedere audit heeft een fase: `baseline` (direct na `usg fix`, module
+`cis_baseline`), `final` (na alle Primous-configuratie, module `cis_audit` in een volledige
+run), `post-reboot` (herauditinterface, hieronder) of `diagnostic` (`--audit-only` en
+`--module cis_audit`). Per uitvoering en fase:
+
+| Pad (onder `$PRIMOUS_STATE_DIR/cis/<run-id>/`) | Inhoud |
+| --- | --- |
+| `<fase>/results.xml`, `<fase>/report.html` | Door USG geschreven met `--results-file`/`--html-file` |
+| `<fase>/summary.json` | Samenvatting (ook bij een onvolledige audit, met `complete: false` en de reden) |
+| `<fase>/usg-exitcode` | Alleen als `usg audit` een niet-nul exitcode gaf |
+| `compare-<van>-<naar>.json` | Vergelijking per regel |
+| `section.json` | Inhoud voor `sections.cis` van het JSON-rapport (integratiepunt #11) |
+
+Mappen `0700`, bestanden `0600`, eigenaar root; symlinks en ruimere rechten worden
+geweigerd. Een fase wordt per uitvoering maar één keer uitgevoerd: een bestaand
+fasepad wordt nooit hergebruikt of overschreven. De bewaartermijn volgt #11 **(M8-9)**.
+
+**Criteria voor een geldige, volledige audit** (alle verplicht; anders exitcode 1):
+
+1. `usg audit` gaf exitcode 0 en het resultaatbestand staat op het door Primous opgegeven
+   pad: een gewoon bestand (geen symlink), eigenaar root, niet leesbaar voor groep of
+   anderen, niet leeg, gewijzigd na het begin van de fase.
+2. Welgevormde XML zonder DOCTYPE of entiteiten; root-element XCCDF 1.2 `Benchmark` met
+   `id` en `version`.
+3. Precies één `TestResult` met `start-time` en `end-time` binnen het venster van de fase
+   (begin fase ≤ start ≤ eind ≤ controlemoment); `profile idref` is exact
+   `xccdf_org.ssgproject.content_profile_cis_level1_workstation`; geen tailoringprofiel
+   (`…_customized`) en geen tailoringelement; `target` is de hostnaam van dit systeem.
+4. Iedere regel van de benchmark heeft precies één `rule-result` met precies één bekende
+   uitslag, en iedere uitslag hoort bij een regel van de benchmark.
+5. Minstens één geselecteerde regel (uitslag niet `notselected`).
+6. Minstens één daadwerkelijk beoordeelde regel (`pass`, `fixed` of `fail`): een rapport
+   met uitsluitend niet-beoordeelde of niet-toepasselijke regels is onvolledig.
+7. Hooguit `completeness.max_error_unknown` regels (nu `0`) met uitslag `error` of
+   `unknown` **(M8-2)**.
+
+Indeling van de XCCDF-resultaattypen:
+
+| Uitslag | Categorie | Gevolg |
+| --- | --- | --- |
+| `pass`, `fixed` | beoordeeld, voldoet | — |
+| `fail` | beoordeeld, afwijking | waarschuwing (exitcode 0) |
+| `notapplicable` | niet van toepassing | apart gerapporteerd |
+| `notchecked` | niet beoordeeld (onzeker) | waarschuwing |
+| `error`, `unknown` | niet beoordeeld (onzeker) | waarschuwing binnen de drempel, anders onvolledig |
+| `informational` | informatief | apart gerapporteerd |
+| `notselected` | niet geselecteerd | telt niet mee |
+
+**Mislukte fix (M8-3).** `usg fix` met een niet-nul exitcode, of een ontbrekende,
+ongeldige of onvolledige `baseline`, stopt de uitvoering (exitcode 1) vóór de
+Primous-configuratie. Er is nooit een tweede fix in dezelfde uitvoering.
+
+**Vergelijking per regel** (`baseline` → `final`, `final` → `post-reboot`) op de korte
+regelnaam (zonder `xccdf_org.ssgproject.content_rule_`). Alleen vergelijkbaar bij gelijke
+uitvoering, profiel, benchmark (`id` en `version`) en dezelfde set geselecteerde regels;
+anders exitcode 1. Categorieën:
+
+| Categorie | Overgang |
+| --- | --- |
+| `regressions` | naar `fail` vanuit iets anders dan `fail`, niet als goedgekeurde bewuste afwijking |
+| `improvements` | naar `pass`/`fixed` vanuit iets anders |
+| `existing` | `fail` → `fail` |
+| `deliberate` | `fail` op een regel met een goedgekeurde bewuste afwijking |
+| `uncertain` | eindstatus `notchecked`, `error` of `unknown` |
+| `changed_other` | overige wijzigingen (bijv. `pass` → `notapplicable`) |
+
+Onbedoelde regressies worden altijd expliciet gemeld (regel en overgang) en staan in
+`section.json`; ze zijn nu een waarschuwing, geen fout **(M8-6)**. #23 consumeert de
+vergelijking als kritiek criterium (geldige en volledige audit vereist).
+
+**Bewuste afwijkingen.** `deliberate_deviations` in `policy/cis.json`: per regel
+`rule`, `owner` (issue), `status` (`proposed` of `approved`), `reason` en `evidence`
+(`BEWEZEN`, `AANNAME` of `NOG TE TESTEN`). Alleen `approved` telt als bewuste afwijking;
+`proposed` blijft een regressie, met die vermelding. Goedkeuren is aan de maintainer
+**(M8-4)**. Tailoring als alternatief is uitgesloten door het besluit in Epic #6.
+
+**Bash-interface** (`lib/cis.sh`, alleen functies bij `source`):
+
+- `cis_policy_check`: alleen lezen; voor `mod_*_preflight`.
+- `cis_audit_phase RUN_ID FASE`: één audit uitvoeren en valideren; stopt bij een fout met
+  exitcode 1.
+- `cis_compare RUN_ID VAN NAAR`: vergelijken en regressies melden; niet vergelijkbaar:
+  exitcode 1.
+- `cis_section RUN_ID`: `section.json` samenstellen.
+- `cis_reaudit RUN_ID`: **herauditinterface** voor #24. Vereist een volledige `final` van
+  `RUN_ID`, voert `post-reboot` uit, vergelijkt met `final` en werkt `section.json` bij.
+  De aanroeper (#24) bepaalt het moment, houdt de lock `primous` en zet de
+  runtimecontext; de integrale test na herstart is van #13.
+
+**Python-interface** (`lib/py/cis_results.py`, `python3 -I`): `policy`, `summarize`,
+`compare` en `section`; exitcode 0 geldig/vergelijkbaar, 1 ongeldig/onvolledig/niet
+vergelijkbaar, 2 verkeerd gebruik.
+
+**Integratiepunten.**
+
+- **#11 (rapport):** zodra `lib/py/report.py` bestaat, wordt `section.json` de sectie
+  `cis` (`report.py section`), en registreren `cis_baseline` en `cis_audit` hun controles
+  (`audit_complete`, kritiek; `deviations` en `regressions`, waarschuwing). Tot dan meldt
+  `section.json` `"report_integration": "not_implemented"`.
+- **#23 (eindvalidatie):** leest `section.json`; een ontbrekende of onvolledige `final`
+  is kritiek.
+- **#24 (herstart):** roept `cis_reaudit RUN_ID` aan na de herstart.
+- **#9 (firewall):** de firewall wordt na `cis_baseline` ingesteld; USG overschrijft
+  `/etc/inet-filter.rules` en `/etc/nftables.conf` (`nftables_rules_permanent`).
+  Voorstel in **(M8-5)**; #8 wijzigt de firewall niet.
+- **#18 (NTS):** USG schakelt chrony uit ten gunste van `systemd-timesyncd`; de daaruit
+  volgende afwijkingen staan als `proposed` in `policy/cis.json` **(M8-4)**.
+- **#19 (wachtwoord):** USG zet PAM-beleid en wachtwoordveroudering op bestaande
+  accounts **(M8-8)**.
+
 ## Secrets (eigenaar per secret: #7 Pro-token, #19 wachtwoord, #20 LUKS)
 
 - Secrets nooit in argumenten, omgevingsvariabelen van subprocessen, configuratie, logs of
@@ -332,3 +461,37 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 - **(M8)** Een `--pro-token-file` moet eigendom zijn van root (contract Secrets); een
   tokenbestand van de gewone gebruiker wordt nu geweigerd.
 - **(M9)** Exitcode 2 als een bevestiging nodig is zonder terminal en zonder `--yes`.
+
+### Beslispunten van #8 (CIS)
+
+Huidige implementatie steeds de voorzichtigste, makkelijk te wijzigen keuze; niets hiervan
+is een nieuw architectuurbesluit.
+
+- **(M8-1)** Profielkeuze: nu de alias `cis_level1_workstation` (Epic #6). Op 22.04 is dat
+  CIS v1.0.0, niet de nieuwere v2.0.0 (`cis_level1_workstation-v2.0.0`); hoe om te gaan met
+  een nieuw releasekanaal van USG (nieuwe benchmarkversie, andere regelset)?
+- **(M8-2)** Drempel voor `error`/`unknown` (nu 0) en of `notchecked` onbeperkt is
+  toegestaan of een minimumaandeel beoordeelde regels nodig is.
+- **(M8-3)** Definitie van een mislukte fix: nu een niet-nul exitcode van `usg fix` of een
+  onvolledige baseline. Telt ook een volledige baseline met veel `fail` als mislukt?
+- **(M8-4)** Bewuste afwijkingen voor NTS met chrony (#18): de voorgestelde regels
+  (`service_chronyd_disabled`, `service_timesyncd_enabled`; regelnamen AANNAME, te
+  verifiëren met `usg generate-fix` via #25) goedkeuren, aanpassen of verwerpen.
+  Tailoring is uitgesloten door het besluit in Epic #6; een tailoringuitzondering zou dat
+  besluit wijzigen.
+- **(M8-5)** Firewallbehoud (#9): voorstel om de Primous-regels niet in
+  `/etc/inet-filter.rules` te bewaren (dat bestand overschrijft USG) en om vóór `usg fix`
+  de actieve ruleset vast te leggen en na de fix te controleren dat standaard weigeren nog
+  actief is (#9/#10). Of de fix de firewall tijdelijk opent, is NOG TE TESTEN (#25).
+- **(M8-6)** Onbedoelde regressies baseline → eind: nu een expliciete waarschuwing. Moet
+  #23 ze (of een deel ervan) als kritiek behandelen?
+- **(M8-7)** De baseline volgt direct op `usg fix`, vóór de door USG gevraagde herstart;
+  regels die pas na een herstart effect hebben, verschillen dan tussen `final` en
+  `post-reboot`. Acceptabel, of baseline pas na herstart (raakt #24)?
+- **(M8-8)** Wachtwoordveroudering die USG op bestaande accounts zet (`chage` 365/45
+  dagen) kan het account van de oorspronkelijke gebruiker direct laten verlopen; afstemmen
+  met #19.
+- **(M8-9)** Bewaartermijn en opruimen van `$PRIMOUS_STATE_DIR/cis/<run-id>` (afstemmen
+  met de logbewaring van #11).
+- **(M8-10)** Een bestaande USG-default-tailoring geeft nu een waarschuwing; alternatief:
+  weigeren in de preflight.
