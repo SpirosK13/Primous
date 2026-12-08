@@ -269,6 +269,32 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `pro attach --attach-config`, dat na gebruik altijd wordt verwijderd. Tot #11 er is,
   gaat het token nooit naar een log; registratie bij de logredactie volgt met #11.
 
+## LUKS (eigenaar #20)
+
+Verfijning door #20; voorbereid op branch `feat/issue-20-luks`, niet op `main`. Werking en
+beslispunten: [ARCHITECTURE.md](ARCHITECTURE.md#module-luks-luks-passphrase-van-het-systeemvolume-20).
+
+- Module `modules/luks.sh`, ID `luks`, `requires`: `cis`.
+- Invoer van de orchestrator (naast de runtimecontext; `readonly`, geëxporteerd):
+
+  | Variabele | Betekenis | Voorgestelde optie (#7) |
+  | --- | --- | --- |
+  | `PRIMOUS_LUKS_CHANGE` | `1` bij een expliciet verzoek, anders `0` | `--change-luks-passphrase` |
+  | `PRIMOUS_LUKS_BACKUP_DIR` | Optioneel: bestaande map (root, `0700`, geen symlink) voor de headerback-up | `--luks-header-backup-dir DIR` |
+
+- Er is bewust geen invoer voor een passphrasebestand: LUKS is uitsluitend interactief.
+- Toetsenbordcontrole (levert #15): `locale_keyboard_initramfs_check`, retour 0 als de
+  indeling van console en initramfs gelijk is aan de gevalideerde indeling, stdout: de
+  indeling. Ontbreekt de functie, dan weigert de module (`not_implemented`).
+- Headerback-up: `<map>/luks-header-<UUID>-<run-id>.img`, `0400`; standaardmap
+  `<PRIMOUS_STATE_DIR>/luks-header` (`0700`), buiten `backups/` van #10. Nooit in rapport,
+  log of CI-artifacts; het rapport bevat alleen pad en grootte.
+- Rapportcontroles (`report.py check --module luks`): `change` (kritiek bij een verzoek,
+  anders waarschuwing) en `header_backup` (waarschuwing, alleen na een wijziging).
+- Testhaken: paden via `core_path` (of `PRIMOUS_TEST_ROOT` in de losse moduletests):
+  `/etc/crypttab` en `/dev/tty`. In de testcontext moet de back-upmap van de uitvoerende
+  gebruiker zijn in plaats van root.
+
 ## Ondersteunde Ubuntu-versies (eigenaar #7, B1)
 
 - Eén bestand `policy/ubuntu-support.json`:

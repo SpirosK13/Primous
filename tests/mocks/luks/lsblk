@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Testdouble (alleen voor tests/luks.bats): nep-lsblk. Geeft voor het laatste argument
+# (apparaat) de JSON-fixture ../state/luks/lsblk/<naam>.json; anders exitcode 32.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+state="$here/state/luks"
+{
+    printf 'lsblk'
+    printf ' %s' "$@"
+    printf '\n'
+} >>"$here/calls.log"
+device="${*: -1}"
+fixture="$state/lsblk/${device##*/}.json"
+if [[ -f "$fixture" ]]; then
+    cat "$fixture"
+else
+    exit 32
+fi

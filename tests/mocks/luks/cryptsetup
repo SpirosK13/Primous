@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Testdouble (alleen voor tests/luks.bats): nep-cryptsetup op een gesimuleerd LUKS-volume.
+# Raakt nooit een echt blokapparaat. Toestand onder ../state/luks/:
+#   version, type (LUKS1|LUKS2), dev, uuid, map, keyslots_size, area_size, tokens (JSON)
+#   slots/<id>   nep-passphrase van een actief keyslot (testgegevens)
+#   gen/<id>     generatie van een keyslot (verandert de metadata)
+#   killed/<id>  verwijderde keyslots
+#   fail_<actie> foutinjectie (exitcode 1), bijv. fail_luksAddKey, fail_test_<slot>,
+#                fail_luksKillSlot, fail_luksHeaderBackup; addkey_corrupt (slaat een
+#                andere passphrase op), addkey_mutate (wijzigt een ander slot),
+#                backup_garbage (onbruikbare headerback-up)
+# Iedere aanroep (alleen argv) komt in ../calls.log, de omgeving in ../state/cryptsetup.env.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+S="$here/state/luks"
+{
+    printf 'cryptsetup'
+    printf ' %s' "$@"
+    printf '\n'
+} >>"$here/calls.log"
+env >>"$here/state/cryptsetup.env"
+
+version="$(cat "$S/version")"
+IFS=. read -r v_major v_minor _ <<<"$version"
+vnum=$((v_major * 100 + v_minor))
+
+pos=()
+keyslot=""
+newslot=""
+keyfile=""
+newkeyfile=""
+hdrfile=""
+json=0
+show_version=0
+while [[ $# -gt 0 ]]; do
+    if [[ "$1" == "--key-slot" || "$1" == "-S" ]]; then
+        keyslot="$2"
+        shift 2
+    elif [[ "$1" == "--new-key-slot" || "$1" == "--new-keyfile" ]] && [[ $vnum -lt 206 ]]; then
+        echo "cryptsetup: unknown option -- '${1#--}'" >&2
+        exit 1
+    elif [[ "$1" == "--new-key-slot" ]]; then
+        newslot="$2"
+        shift 2
+    elif [[ "$1" == "--key-file" || "$1" == "-d" ]]; then
+        keyfile="$2"
+        shift 2
+    elif [[ "$1" == "--new-keyfile" ]]; then
+        newkeyfile="$2"
+        shift 2
+    elif [[ "$1" == "--header-backup-file" ]]; then
+        hdrfile="$2"
+        shift 2
+    elif [[ "$1" == "--dump-json-metadata" ]]; then
+        json=1
+        shift
+    elif [[ "$1" == "--test-passphrase" || "$1" == "--batch-mode" || "$1" == "-q" ]]; then
+        shift
+    elif [[ "$1" == "--version" || "$1" == "-V" ]]; then
+        show_version=1
+        shift
+    elif [[ "$1" == --* ]]; then
+        echo "cryptsetup: unknown option $1" >&2
+        exit 1
+    else
+        pos+=("$1")
+        shift
+    fi
+done
+
+if [[ $show_version -eq 1 ]]; then
+    printf 'cryptsetup %s flags: UDEV BLKID KEYRING\n' "$version"
+    exit 0
+fi
+
+action="${pos[0]:-}"
+dev="$(cat "$S/dev")"
+uuid="$(cat "$S/uuid")"
+type="$(cat "$S/type")"
+
+read_key() {
+    [[ -n "$1" ]] || {
+        echo "cryptsetup: interactieve invoer is in de test niet toegestaan" >&2
+        exit 1
+    }
+    if [[ "$1" == "-" ]]; then
+        cat
+    else
+        cat -- "$1"
+    fi
+}
+
+slot_matches() { [[ -f "$S/slots/$1" && "$(cat "$S/slots/$1")" == "$2" ]]; }
+
+if [[ -f "$S/fail_$action" ]]; then
+    echo "cryptsetup: geïnjecteerde fout ($action)" >&2
+    exit 1
+fi
+
+if [[ "$action" == "status" ]]; then
+    [[ "${pos[1]}" == "$(cat "$S/map")" ]] || exit 4
+    printf '/dev/mapper/%s is active and is in use.\n  type:    %s\n  cipher:  aes-xts-plain64\n  keysize: 512 bits\n  key location: keyring\n  device:  %s\n  sector size:  512\n  offset:  32768 sectors\n  mode:    read/write\n' \
+        "${pos[1]}" "$(cat "$S/status_type" 2>/dev/null || echo "$type")" "$(cat "$S/status_dev" 2>/dev/null || echo "$dev")"
+elif [[ "$action" == "isLuks" ]]; then
+    target="${pos[1]}"
+    if [[ "$target" == "$dev" ]]; then
+        [[ ! -f "$S/detached_header" ]]
+    else
+        [[ -f "$target" && "$(head -n 1 "$target")" == "NEP-LUKS-HEADER $uuid" ]]
+    fi
+elif [[ "$action" == "luksUUID" ]]; then
+    target="${pos[1]}"
+    if [[ "$target" == "$dev" ]]; then
+        cat "$S/uuid_reported" 2>/dev/null || echo "$uuid"
+    elif [[ -f "$target" ]]; then
+        head -n 1 "$target" | awk '{ print $2 }'
+    else
+        exit 1
+    fi
+elif [[ "$action" == "luksDump" ]]; then
+    [[ "${pos[1]}" == "$dev" ]] || exit 1
+    if [[ $json -eq 1 ]]; then
+        [[ "$type" == "LUKS2" ]] || {
+            echo "Dump operation is not supported for this device type." >&2
+            exit 1
+        }
+        python3 -I -c '
+import json, os, sys
+s = sys.argv[1]
+area = int(open(os.path.join(s, "area_size")).read())
+slots = {}
+for name in sorted(os.listdir(os.path.join(s, "slots")), key=int):
+    gen = open(os.path.join(s, "gen", name)).read().strip()
+    slots[name] = {"type": "luks2", "key_size": 64,
+                   "area": {"type": "raw", "offset": str(32768 + int(name) * area), "size": str(area)},
+                   "kdf": {"type": "argon2id", "salt": "nep-%s-%s" % (name, gen)}}
+doc = {"keyslots": slots, "tokens": json.load(open(os.path.join(s, "tokens"))),
+       "segments": {}, "digests": {},
+       "config": {"json_size": "12288", "keyslots_size": open(os.path.join(s, "keyslots_size")).read().strip()}}
+print(json.dumps(doc, indent=2))
+' "$S"
+    else
+        [[ "$type" == "LUKS1" ]] || exit 1
+        printf 'LUKS header information for %s\n\nVersion:       \t1\nCipher name:   \taes\nUUID:          \t%s\n\n' "$dev" "$uuid"
+        for i in 0 1 2 3 4 5 6 7; do
+            if [[ -f "$S/slots/$i" ]]; then
+                printf 'Key Slot %s: ENABLED\n\tIterations:         \t1000000\n\tSalt:               \tnep-%s-%s\n\tKey material offset:\t%s\n\tAF stripes:            \t4000\n' \
+                    "$i" "$i" "$(cat "$S/gen/$i")" "$((8 + i * 512))"
+            else
+                printf 'Key Slot %s: DISABLED\n' "$i"
+            fi
+        done
+    fi
+elif [[ "$action" == "open" ]]; then
+    [[ "${pos[1]}" == "$dev" ]] || exit 4
+    key="$(read_key "$keyfile")"
+    if [[ -n "$keyslot" ]]; then
+        [[ ! -f "$S/fail_test_$keyslot" ]] || exit 1
+        [[ -f "$S/slots/$keyslot" ]] || exit 1
+        slot_matches "$keyslot" "$key" || exit 2
+    else
+        for f in "$S"/slots/*; do
+            slot_matches "${f##*/}" "$key" && exit 0
+        done
+        exit 2
+    fi
+elif [[ "$action" == "luksHeaderBackup" ]]; then
+    [[ "${pos[1]}" == "$dev" && -n "$hdrfile" ]] || exit 1
+    [[ ! -e "$hdrfile" ]] || exit 1
+    if [[ -f "$S/backup_garbage" ]]; then
+        printf 'onbruikbaar\n' >"$hdrfile"
+    else
+        printf 'NEP-LUKS-HEADER %s\n' "$uuid" >"$hdrfile"
+        ls "$S/slots" >>"$hdrfile"
+    fi
+elif [[ "$action" == "luksAddKey" ]]; then
+    [[ "${pos[1]}" == "$dev" ]] || exit 1
+    old="$(read_key "$keyfile")"
+    if [[ $vnum -ge 206 && -n "$newslot" ]]; then
+        target="$newslot"
+        new="$(read_key "$newkeyfile")"
+        verify="$keyslot"
+    else
+        target="$keyslot"
+        new="$(read_key "${pos[2]:-}")"
+        verify=""
+    fi
+    [[ -n "$target" && ! -f "$S/slots/$target" ]] || exit 1
+    if [[ -n "$verify" && $vnum -ge 207 ]]; then
+        slot_matches "$verify" "$old" || exit 2
+    else
+        found=0
+        for f in "$S"/slots/*; do
+            slot_matches "${f##*/}" "$old" && found=1
+        done
+        [[ $found -eq 1 ]] || exit 2
+    fi
+    if [[ -f "$S/addkey_corrupt" ]]; then
+        new="${new}x"
+    fi
+    printf '%s' "$new" >"$S/slots/$target"
+    echo 0 >"$S/gen/$target"
+    if [[ -f "$S/addkey_mutate" ]]; then
+        for f in "$S"/slots/*; do
+            if [[ "${f##*/}" != "$target" ]]; then
+                echo 99 >"$S/gen/${f##*/}"
+                break
+            fi
+        done
+    fi
+elif [[ "$action" == "luksKillSlot" ]]; then
+    [[ "${pos[1]}" == "$dev" ]] || exit 1
+    victim="${pos[2]:-}"
+    [[ -f "$S/slots/$victim" ]] || exit 1
+    key="$(read_key "$keyfile")"
+    found=0
+    for f in "$S"/slots/*; do
+        [[ "${f##*/}" != "$victim" ]] && slot_matches "${f##*/}" "$key" && found=1
+    done
+    [[ $found -eq 1 ]] || exit 2
+    mkdir -p "$S/killed"
+    mv "$S/slots/$victim" "$S/killed/$victim"
+else
+    echo "cryptsetup: nep-actie '$action' niet ondersteund" >&2
+    exit 1
+fi
