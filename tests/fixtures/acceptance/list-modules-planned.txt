@@ -1,0 +1,23 @@
+ID            TYPE     EIGENAAR MODI                 VEREIST      BESCHRIJVING
+config        gepland  #14      full                 -            Nog niet geïntegreerd (not_implemented)
+preflight     module   #7       full,audit                        Systeemvereisten: Ubuntu LTS-versie (centrale lijst), rechten, hulpprogramma's en vrije schijfruimte
+backup        gepland  #10      full                 -            Nog niet geïntegreerd (not_implemented)
+netprep       gepland  #18      full                 -            Nog niet geïntegreerd (not_implemented)
+pro           module   #7       full,audit           preflight    Ubuntu Pro: bestaande koppeling hergebruiken of veilig koppelen (tokenbestand of interactief)
+packages      module   #7       full,audit           preflight    Pakketupdates: apt update, upgrade, dist-upgrade en autoremove --purge
+usg           module   #8       full,audit           pro          USG: Pro-dienst usg inschakelen en pakket usg installeren of bijwerken
+cis           module   #8       full                 usg          CIS Level 1 Workstation-hardening: usg fix cis_level1_workstation (zonder tailoring)
+cis_baseline  gepland  #8       full                 -            Nog niet geïntegreerd (not_implemented)
+locale        gepland  #15      full                 -            Nog niet geïntegreerd (not_implemented)
+fqdn          gepland  #16      full                 -            Nog niet geïntegreerd (not_implemented)
+dns           gepland  #17      full                 -            Nog niet geïntegreerd (not_implemented)
+nts           gepland  #18      full                 -            Nog niet geïntegreerd (not_implemented)
+apt_sources   gepland  #21      full                 -            Nog niet geïntegreerd (not_implemented)
+auto_updates  gepland  #22      full                 -            Nog niet geïntegreerd (not_implemented)
+firewall      module   #9       full                 preflight    Firewall: nftables standaard weigeren (input, forward, output) met syntaxcontrole, back-up en terugzetten
+password      gepland  #19      full                 -            Nog niet geïntegreerd (not_implemented)
+luks          gepland  #20      full                 -            Nog niet geïntegreerd (not_implemented)
+cis_audit     module   #8       full,audit           usg          CIS-audit: usg audit cis_level1_workstation met validatie van het XML-rapport
+validation    gepland  #23      full                 -            Nog niet geïntegreerd (not_implemented)
+report        gepland  #11      full                 -            Nog niet geïntegreerd (not_implemented)
+reboot        module   #24      full,audit,altijd                 Herstart: melden als een herstart nodig is (nooit automatisch herstarten)

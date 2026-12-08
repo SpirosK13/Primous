@@ -1,0 +1,228 @@
+name: Acceptatie
+
+# Integrale acceptatie en releasevalidatie (issue #13); zie docs/TESTING.md.
+#
+# - Iedere gebeurtenis: job "acceptatie-pr" zonder secrets en zonder VM: manifest en
+#   scenario's, statische workflowcontrole, firewallsyntax en toegestaan/geweigerd
+#   verkeer (IPv4/IPv6) in tijdelijke netwerk-namespaces. Geen release-bewijs.
+# - push naar main (en handmatig op main): per ondersteunde Ubuntu-versie de job
+#   "acceptance (<versie>)" die de verplichte scenario's (tests/acceptance/scenarios.json)
+#   in een tijdelijke VM uitvoert met de infrastructuur van #25, op exact deze commit,
+#   plus de verzameljob "acceptance". Ubuntu Pro uitsluitend via de beschermde
+#   environment "ubuntu-pro" (B7), één Pro-machine tegelijk.
+#
+# De versiematrix komt uitsluitend uit policy/ubuntu-support.json (B1, eigenaar #7).
+# Alleen de uitkomst "passed" telt; not_implemented, not_run, infra_unavailable,
+# ontbrekende of verouderde resultaten laten de job falen (fail closed).
+# Bewijs (geschoonde result.json, rapporten, logs en summary.json) blijft 90 dagen bewaard.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # PR-runs mogen elkaar vervangen; runs op main niet (bewijs per commit-SHA).
+  group: acceptance-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  acceptatie-pr:
+    name: acceptatie-pr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Manifest, scenario's en workflow
+        run: |
+          set -euo pipefail
+          python3 -I tests/acceptance/acceptance.py manifest tests/acceptance/scenarios.json \
+            tests/vm/scenarios tests/acceptance/lib.sh
+          for file in tests/vm/scenarios/acceptance*.sh; do
+            name="$(basename "$file" .sh)"
+            tests/vm/run.sh --scenario "$name" --print-requirements | grep -qx pro
+          done
+          python3 -I tests/acceptance/check_workflow.py .github/workflows/acceptance.yml
+      - name: nftables installeren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nftables
+      - name: Firewallsyntax en -gedrag in tijdelijke netwerk-namespaces
+        # Anonieme namespaces: het netwerk van de runner wordt niet gewijzigd.
+        run: |
+          set -euo pipefail
+          rc=0
+          sudo tests/acceptance/fw-netns.sh --uitgaand gepland files/nftables/inet-filter.rules \
+            > "$RUNNER_TEMP/fw-netns.tsv" || rc=$?
+          {
+            echo "### Firewall in netwerk-namespaces (exitcode $rc)"
+            echo
+            echo "| Controle | Status | Toelichting |"
+            echo "| --- | --- | --- |"
+            awk -F'\t' '{ printf "| %s | %s | %s |\n", $1, $2, $3 }' "$RUNNER_TEMP/fw-netns.tsv"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/fw-netns.tsv"
+          case "$rc" in
+            0) ;;
+            7) echo "::warning::Firewall: nog niet geïntegreerde controles (not_implemented); geen release-bewijs." ;;
+            *) echo "::error::Firewalltest in netwerk-namespaces mislukt (exitcode $rc)."; exit 1 ;;
+          esac
+
+  matrix:
+    name: matrix
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      supported: ${{ steps.m.outputs.supported }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Matrix uit policy/ubuntu-support.json
+        id: m
+        run: |
+          set -euo pipefail
+          supported="$(python3 -I tests/vm/lib/support.py matrix policy/ubuntu-support.json supported)"
+          if [ "$supported" = "[]" ]; then
+            echo "::error::Geen ondersteunde Ubuntu-versies in policy/ubuntu-support.json."
+            exit 1
+          fi
+          echo "supported=$supported" >> "$GITHUB_OUTPUT"
+          echo "Ondersteund: $supported"
+
+  acceptance-cel:
+    name: acceptance (${{ matrix.ubuntu }})
+    needs: matrix
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # PRO_TOKEN staat alleen in de environment ubuntu-pro (alleen main, B7).
+    environment: ubuntu-pro
+    # Eén Pro-gekoppelde VM tegelijk over alle workflows heen (licentiecapaciteit, #25).
+    concurrency:
+      group: ubuntu-pro-license
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        ubuntu: ${{ fromJSON(needs.matrix.outputs.supported) }}
+    env:
+      UBUNTU: ${{ matrix.ubuntu }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Alleen op main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Integrale acceptatie met Ubuntu Pro draait alleen op main (nu: $GITHUB_REF)."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: VM-hulpprogramma's installeren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils cloud-image-utils openssh-client gpgv ubuntu-keyring
+      - name: Tokenbestand klaarzetten
+        env:
+          PRO_TOKEN: ${{ secrets.PRO_TOKEN }}
+        run: |
+          if [ -z "$PRO_TOKEN" ]; then
+            echo "::error::Het secret PRO_TOKEN ontbreekt in de environment ubuntu-pro."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$PRO_TOKEN" > "$RUNNER_TEMP/pro-token"
+      - name: Verplichte scenario's op exact deze commit
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/acceptatie"
+          mapfile -t scenarios < <(python3 -I tests/acceptance/acceptance.py release-scenarios tests/acceptance/scenarios.json)
+          for scenario in "${scenarios[@]}"; do
+            rc=0
+            tests/vm/run.sh --ubuntu "$UBUNTU" --scenario "$scenario" --source-ref "$SHA" \
+              --pro-token-file "$RUNNER_TEMP/pro-token" \
+              --artifacts "$RUNNER_TEMP/acceptatie/$scenario" --workdir "$RUNNER_TEMP/werk-$scenario" \
+              --timeout 330 || rc=$?
+            echo "Scenario $scenario op Ubuntu $UBUNTU: exitcode $rc (0 passed, 1 failed, 5 not_run, 6 infra_unavailable, 7 not_implemented)"
+            tests/vm/cleanup.sh "$RUNNER_TEMP/werk-$scenario"
+          done
+      - name: Opruimen en Pro ontkoppelen (ook na fout, timeout of annulering)
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP"/werk-*; do
+            [ -d "$dir" ] && tests/vm/cleanup.sh "$dir"
+          done
+          true
+      - name: Samenvatting en besluit voor deze commit
+        id: besluit
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/acceptatie"
+          rc=0
+          python3 -I tests/acceptance/acceptance.py summarize --manifest tests/acceptance/scenarios.json \
+            --sha "$SHA" --ubuntu "$UBUNTU" --out "$RUNNER_TEMP/acceptatie/summary.json" \
+            "$RUNNER_TEMP"/acceptatie/*/ > "$RUNNER_TEMP/besluit.txt" || rc=$?
+          cat "$RUNNER_TEMP/besluit.txt"
+          { echo "### Acceptatie Ubuntu $UBUNTU op \`$SHA\`"; echo; sed 's/^/- /' "$RUNNER_TEMP/besluit.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: Bewijs controleren op het token
+        id: geheimcontrole
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/acceptatie" ] && [ -f "$RUNNER_TEMP/pro-token" ]; then
+            if ! python3 -I tests/vm/lib/redact.py check "$RUNNER_TEMP/acceptatie" "$RUNNER_TEMP/pro-token"; then
+              rm -rf "$RUNNER_TEMP/acceptatie"
+              echo "::error::Bewijs bevat het token of andere vertrouwelijke gegevens; niet geüpload."
+              exit 1
+            fi
+          fi
+      - name: Bewijs bewaren (geschoond, 90 dagen)
+        if: always() && steps.geheimcontrole.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: acceptance-${{ matrix.ubuntu }}-${{ github.sha }}
+          path: ${{ runner.temp }}/acceptatie
+          retention-days: 90
+          if-no-files-found: error
+      - name: Tokenbestand wissen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pro-token"
+      - name: Besluit
+        env:
+          RC: ${{ steps.besluit.outputs.rc }}
+        run: |
+          if [ "$RC" != "0" ]; then
+            echo "::error::Acceptatie voor Ubuntu $UBUNTU op $SHA niet geslaagd; zie de samenvatting en het bewijs."
+            exit 1
+          fi
+
+  acceptance:
+    name: acceptance
+    # Eén check per commit voor de releasegate (#4): slaagt alleen als iedere versie uit
+    # policy/ubuntu-support.json geslaagd is; skipped of cancelled telt niet.
+    needs: [matrix, acceptance-cel]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Status voor deze commit
+        env:
+          SHA: ${{ github.sha }}
+          MATRIX_RESULT: ${{ needs.matrix.result }}
+          CEL_RESULT: ${{ needs.acceptance-cel.result }}
+          SUPPORTED: ${{ needs.matrix.outputs.supported }}
+        run: |
+          echo "Commit $SHA: matrix=$MATRIX_RESULT, versies=$SUPPORTED, acceptatie=$CEL_RESULT"
+          if [ "$MATRIX_RESULT" != "success" ] || [ "$CEL_RESULT" != "success" ] || [ -z "$SUPPORTED" ] || [ "$SUPPORTED" = "[]" ]; then
+            echo "::error::Integrale acceptatie voor $SHA niet geslaagd ($CEL_RESULT)."
+            exit 1
+          fi

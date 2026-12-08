@@ -158,7 +158,8 @@ herstarten en het dagelijkse werk controleren.
   een eigen branch; zie [VM-acceptatie-infrastructuur](#vm-acceptatie-infrastructuur-gepland-25).
 - **Integrale acceptatie en releasevalidatie** ([#13](https://github.com/SpirosK13/Primous/issues/13)):
   de volledige bootstrap op alle ondersteunde versies, inclusief herstart en tweede run,
-  als voorwaarde voor een release.
+  als voorwaarde voor een release. Voorbereid op een eigen branch; zie
+  [Integrale acceptatie](#integrale-acceptatie-gepland-13).
 - **Moduletests**: elk functioneel issue van Epic [#6](https://github.com/SpirosK13/Primous/issues/6)
   levert eigen positieve en negatieve tests.
 
@@ -392,3 +393,190 @@ VM-run was in de ontwikkelomgeving niet mogelijk (geen `/dev/kvm`):
 
 De handtekening- en controlesomverificatie is op 2026-12-08 wel uitgevoerd tegen de
 echte `SHA256SUMS(.gpg)` van 22.04, 24.04 en 26.04 met de Ubuntu-keyring.
+
+## Integrale acceptatie (gepland, #13)
+
+> **Gepland.** Nog niet beschikbaar op `main`. Deze sectie beschrijft de voorbereiding
+> van [#13](https://github.com/SpirosK13/Primous/issues/13) op de branch
+> `test/issue-13-acceptance`, gestapeld op `test/issue-25-vm-infrastructure`
+> ([#25](https://github.com/SpirosK13/Primous/issues/25)). Er is nog geen echte
+> acceptatierun uitgevoerd: zolang de volledige keten niet geïntegreerd is, melden de
+> scenario's `not_implemented` en slaagt de acceptatie nooit.
+
+De integrale acceptatie voert de volledige bootstrap uit op iedere ondersteunde Ubuntu
+LTS-versie uit [`policy/ubuntu-support.json`](../policy/ubuntu-support.json) (B1, geen
+tweede versielijst), in een tijdelijke VM van [#25](#vm-acceptatie-infrastructuur-gepland-25),
+met echte USG-hardening, netwerkvalidatie, foutinjectie, herstart en tweede run. Moduletests
+van de functionele issues vervangen deze acceptatie niet.
+
+### Onderdelen van de acceptatie
+
+| Pad | Inhoud |
+| --- | --- |
+| `tests/vm/scenarios/acceptance.sh` | Verplicht scenario voor een release: alle fasen in één VM per versie |
+| `tests/vm/scenarios/acceptance-*.sh` | Diagnostische scenario's met een deel van de fasen (handmatig, geen release-bewijs) |
+| `tests/acceptance/scenarios.json` | Manifest: verplichte en diagnostische scenario's, fasen en de issues die ze dekken |
+| `tests/acceptance/lib.sh` | Fasen en poorten (`acc_run`), bovenop de testinterface `vm_*` van #25 |
+| `tests/acceptance/acceptance.py` | Modulelijst, rapportbeoordeling (B10, audits), samenvatting per versie, manifestcontrole |
+| `tests/acceptance/fw-netns.sh` | Firewallsyntax en toegestaan/geweigerd verkeer (IPv4/IPv6) zonder VM, in tijdelijke netwerk-namespaces |
+| `tests/acceptance/check_workflow.py` | Statische controle van de workflow *Acceptatie* |
+| `tests/acceptance.bats` | Unittests zonder echte VM (nep-commando's van #25, fixtures in `tests/fixtures/acceptance/`) |
+| `.github/workflows/acceptance.yml` | Workflow *Acceptatie* |
+
+### Fasen
+
+| Fase | Wat wordt aangetoond | Issues |
+| --- | --- | --- |
+| `lock` | Een tweede uitvoering terwijl de lock `primous` bezet is, stopt met exitcode 4 | #7, #12 |
+| `bootstrap` | Volledige run met `--yes`: exitcode 0, geen herstart zonder `--reboot`, JSON-status `validated` of `reboot_required`, alle stappen geslaagd, B10-volgorde (precies één USG-fix vóór de baseline-audit, daarna de Primous-configuratie, als laatste de eindaudit), baseline- en eindaudit, vergelijking, deploymentuitbreiding actief | #7, #8, #9, #11, #23, #24 |
+| `firewall` | DNS met DNSSEC-validatie, minstens drie NTS-bronnen en APT werken onder default deny; algemeen HTTPS, DoH en plaintext DNS (TCP/UDP 53) geweigerd; IPv6 als de VM een IPv6-route heeft | #9, #17, #18, #21 |
+| `second_run` | Drift (FQDN, tijdzone, extra firewallregel) wordt door een tweede volledige run hersteld; de USG-fix draait opnieuw; de uitbreiding blijft | #8, #9, #12, #15, #16 |
+| `rollback` | Ongeldige uitbreiding: weigering in de preflight (exitcode 3) zonder wijzigingen; foutinjectie (DoT 853, NTS-KE 4460 geblokkeerd) na wijzigingen: exitcode 1, status `failed`, beheerde configuratie en ruleset hersteld | #9, #10 |
+| `reboot` | `--reboot`, nieuwe boot, hervalidatie met post-reboot-audit, identiteit, firewall en uitbreiding behouden | #8, #15, #16, #24 |
+
+Een geldige audit met CIS-afwijkingen (controles met `severity: warning`) telt als
+geslaagd met een melding; een ontbrekende of mislukte kritieke auditcontrole is een
+onvolledige audit en faalt. De beoordeling volgt het rapportcontract in
+[INTERFACES.md](INTERFACES.md#json-rapport-eigenaar-schema-11-statusbepaling-23-24).
+
+### Poorten en uitkomsten
+
+`acc_run` controleert vóór iedere fase met een volledige bootstrap twee poorten:
+
+1. **Modulelijst**: iedere fase van de volledige keten in `bootstrap.sh --list-modules`
+   van de te testen code is een geïntegreerde module. Een fase die nog `gepland` is, geeft
+   per fase `not_implemented` met de eigenaar.
+2. **Testkanaal**: de testinterface bereikt de VM ook nadat de Primous-firewall
+   (default deny, ook inkomend) actief is. De huidige interface van #25 gebruikt SSH via
+   het VM-netwerk; na de bootstrap zijn vervolgcontroles en de Pro-ontkoppeling dan
+   onmogelijk. Tot #25 een kanaal buiten het VM-netwerk levert (en `VM_EXEC_FIREWALL_SAFE=1`
+   zet), geeft deze poort `not_implemented` (**M13-3**).
+
+Is een poort dicht, dan wordt Ubuntu Pro niet gekoppeld en krijgt iedere fase met een
+volledige bootstrap `not_implemented`. Na een mislukte fase krijgen de volgende fasen
+`not_run`. De uitkomst van `run.sh` volgt [#25](#verloop-van-één-run): alleen exitcode 0
+(`passed`) telt; `not_implemented` (7), `not_run` (5), `infra_unavailable` (6) en `failed`
+(1) laten de acceptatie falen.
+
+### Workflow *Acceptatie*
+
+[`acceptance.yml`](../.github/workflows/acceptance.yml): rechten `contents: read`,
+actions vastgepind op een volledige SHA, `persist-credentials: false`.
+
+| Trigger | Jobs |
+| --- | --- |
+| Iedere `pull_request` en `push` | `acceptatie-pr` zonder secrets en zonder VM: manifest en scenario's, statische workflowcontrole, `fw-netns.sh` (syntax, inkomend geweigerd, uitgaand met antwoord, loopback, `policy drop` per chain). De strikte uitgaande allowlist (B8, #9) is nog niet actief en wordt als `not_implemented` gemeld (waarschuwing, geen fout) |
+| `push` naar `main`, handmatig op `main` | `matrix` → `acceptance (<versie>)` per ondersteunde versie → verzameljob `acceptance` |
+
+- `acceptance (<versie>)` draait in de environment `ubuntu-pro` (alleen `main`, B7), in de
+  concurrency-groep `ubuntu-pro-license` met `max-parallel: 1`, en voert de verplichte
+  scenario's uit het manifest uit met `--source-ref` gelijk aan `github.sha`. Opruimen en
+  Pro-ontkoppeling gebeuren ook na fouten (`if: always()`).
+- `acceptance` slaagt alleen als iedere versie uit het beleid geslaagd is; `skipped` of
+  `cancelled` telt niet.
+- Handmatig starten buiten `main` laat de matrixjobs overslaan; `acceptance` faalt dan.
+- Duur per versie (**aanname**, niet gemeten): drie tot vijf volledige runs met USG-fix
+  plus foutinjecties en een herstart, naar schatting 3–5 uur; de jobtimeout is 355 minuten
+  (**M13-5**).
+
+### Bewijs
+
+Per versie wordt een artifact `acceptance-<versie>-<sha>` bewaard (90 dagen, het maximum
+voor deze repository): de geschoonde artefacten van #25 per scenario (`result.json`,
+eindrapporten, logs van iedere run, consolelog) en `summary.json` met commit, versie,
+status per scenario en controle, en het besluit. Vóór upload controleert de workflow het
+bewijs nogmaals op het Pro-token; bij een treffer wordt niets geüpload. `summary.json`
+faalt bij een ontbrekend, dubbel, onleesbaar of verouderd resultaat (andere commit of
+versie) en bij een kandidaat-versie.
+
+### Koppeling aan de releasegate (voorstel)
+
+De releasegate is van [#4](https://github.com/SpirosK13/Primous/issues/4); deze
+voorbereiding wijzigt [`.github/release-gate.json`](../.github/release-gate.json) en de
+workflow *Release* **niet**. Voorstel:
+
+1. **(M13-1)** Eén vereiste check `acceptance` (verzameljob) in plaats van een check per
+   versie, zodat de gate geen tweede versielijst bevat (B1):
+
+   ```json
+   {
+     "description": "Integrale acceptatie op alle ondersteunde Ubuntu-versies (#13)",
+     "paths": ["bootstrap.sh", "files/", "lib/", "modules/", "policy/"],
+     "checks": [
+       { "name": "acceptance", "workflow": ".github/workflows/acceptance.yml", "events": ["push", "workflow_dispatch"] }
+     ]
+   }
+   ```
+
+   als voorwaardelijke eis (zelfde paden als de bestaande CIS-eis), of onvoorwaardelijk
+   onder `checks`. Alternatief: per versie `acceptance (22.04)`, `acceptance (24.04)` zoals
+   [INTERFACES.md](INTERFACES.md#release--en-acceptatiestatus-eigenaar-mechanisme-4-acceptatie-13)
+   noemt; dat dupliceert de versielijst en vraagt een extra consistentietest. Gevolg van
+   beide: zolang de keten niet volledig is of KVM ontbreekt, worden runtimewijzigingen
+   niet gepubliceerd (fail closed).
+2. **(M13-2)** `Acceptatie` toevoegen aan `workflow_run.workflows` van de workflow
+   *Release*. Anders beoordeelt de gate een commit alleen na de andere workflows, ziet de
+   acceptatie nog lopen ("nu geen release") en volgt er geen nieuwe beoordeling.
+3. De bestaande eis `cis (fix)` kan vervallen zodra `acceptance` vereist is (die voert
+   dezelfde USG-fix uit op exact de commit); tot dan blijven beide gelden.
+
+De gate controleert zelf dat de check op exact de te publiceren SHA, vanuit deze workflow,
+op `main` en in deze repository geslaagd is. Het distributiearchief bevat dezelfde
+bestanden als de geteste `git archive` van die SHA plus `VERSION`.
+
+### Nog niet gedekt
+
+Deze voorbereiding dekt nog niet (vervolg na integratie van de modules; per punt
+`not_implemented` of een openstaande fase):
+
+- configuratieschema, migraties, lokale overrides en weigering van afgezwakt beleid (#14);
+- locales op de console en in de initramfs, toetsenbord, UTC-logging (#15, #11);
+- DNS: DoT-certificaatvalidatie, geen ECS/filtering, DHCP/RDNSS-negering,
+  health-timer, failover en failback, fail closed (#17);
+- NTS: onbetrouwbare klok bij de start, uitval van een provider (#18);
+- pakketvertrouwen (Signed-By, ongeautoriseerde bronnen, Pro/ESM) en
+  unattended-upgrades zonder automatische herstart (#21, #22);
+- wachtwoord van de oorspronkelijke gebruiker (#19) en LUKS-systeemvolume met
+  ontgrendeling na herstart (#20, vereist het autoinstall-image van #25);
+- offline herstel (#10, **M13-7**) en foutinjectie voor iedere beheerde configuratie
+  (nu DoT en NTS; **M13-11**);
+- de expliciete selectie van één module vanuit `bootstrap.sh` (onbekende module,
+  ontbrekende afhankelijkheden): nu alleen in de unittests van #7.
+
+### Beslispunten acceptatie
+
+- **(M13-1)** Releasegate: verzamelcheck `acceptance` of een check per versie; voorwaardelijk
+  (runtimepaden) of altijd (zie hierboven).
+- **(M13-2)** `Acceptatie` als trigger van de workflow *Release*.
+- **(M13-3)** Firewallbestendig testkanaal in #25 (bijv. QEMU-gastagent of een
+  virtio-seriële poort). Een inkomende uitbreiding voor SSH (M9-9) zou het productbeleid
+  voor tests versoepelen en wordt niet voorgesteld.
+- **(M13-4)** Licentiecapaciteit: iedere push naar `main` kost één Pro-machine per versie
+  (nu twee). Met 5 actieve machines per 24 uur (Personal) passen hooguit twee pushes per
+  dag; daarnaast vervangt GitHub per concurrency-groep een wachtende job, zodat een
+  oudere wachtende acceptatie vervalt (de gate ziet die commit dan als "nu geen release").
+  Alternatieven: alleen bij runtimewijzigingen, nachtelijk op de kop van `main`, of een
+  betaald abonnement (toestemming maintainer).
+- **(M13-5)** Duur: alles in één VM per versie houdt het aantal Pro-machines laag maar
+  kan de grens van 6 uur per job naderen; splitsen kost extra machines.
+- **(M13-6)** IPv6 buiten de VM: op standaardrunners is waarschijnlijk geen
+  IPv6-connectiviteit (**aanname**). De controle `ipv6-extern` is dan `not_run` en
+  blokkeert de acceptatie. Alternatief: IPv6-gedrag alleen via `fw-netns.sh` aantonen.
+- **(M13-7)** Interface voor offline herstel (#10) nog niet vastgelegd.
+- **(M13-8)** Bewijs langer dan 90 dagen bewaren, bijv. `summary.json` als asset bij de
+  GitHub Release (mechanisme #4).
+- **(M13-9)** Contractverfijningen: een machineleesbare modulelijst
+  (`--list-modules --json`, #7) in plaats van de tabel; de volgorde van `steps[]` in het
+  rapport is de uitvoeringsvolgorde (#11); vorm van het hervalidatierapport (M24-9).
+- **(M13-10)** `fw-netns.sh --uitgaand afgedwongen` zodra de strikte firewall van #9
+  actief is, met de door `firewall.py render` gegenereerde ruleset.
+- **(M13-11)** Foutinjectie uitbreiden per beheerde configuratie bij de integratie van
+  iedere module (T19).
+
+### Nog niet gevalideerd (acceptatie)
+
+Alleen met nep-commando's en fixtures getest (`tests/acceptance.bats`): de fasen
+`bootstrap`, `firewall`, `second_run`, `rollback` en `reboot` zijn nog nooit in een VM
+uitgevoerd, omdat de keten niet volledig is, het testkanaal ontbreekt en KVM op de
+runners niet bruikbaar was. `fw-netns.sh` draait alleen in de job `acceptatie-pr`
+(root en iproute2 nodig).
