@@ -83,7 +83,8 @@ eigenaar-issue maakt van zijn geplande fase een module bij de integratie.
 | 7 | `usg` | module | [#8](https://github.com/SpirosK13/Primous/issues/8) | ja | ja |
 | 8 | `cis` | module | #8 | ja | — |
 | 9 | `cis_baseline` | gepland | #8 | `not_implemented` | — |
-| 10–15 | `locale`, `fqdn`, `dns`, `nts`, `apt_sources`, `auto_updates` | gepland | #15, #16, #17, #18, #21, #22 | `not_implemented` | — |
+| 10 | `locale` | module, modi `-` (voorbereid, nog niet in een ketenrun; zie [INTERFACES.md](INTERFACES.md#regionale-instellingen-eigenaar-15)) | [#15](https://github.com/SpirosK13/Primous/issues/15) | — | — |
+| 11–15 | `fqdn`, `dns`, `nts`, `apt_sources`, `auto_updates` | gepland | #16, #17, #18, #21, #22 | `not_implemented` | — |
 | 16 | `firewall` | module | [#9](https://github.com/SpirosK13/Primous/issues/9) | ja | — |
 | 17–18 | `password`, `luks` | gepland | [#19](https://github.com/SpirosK13/Primous/issues/19), [#20](https://github.com/SpirosK13/Primous/issues/20) | `not_implemented` | — |
 | 19 | `cis_audit` | module | #8 | ja | ja |

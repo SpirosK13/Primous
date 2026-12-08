@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Nep-'locale-gen' voor de moduletests (#15). Voegt de gevraagde locales toe aan
+# $MOCK_STATE/locales en, net als Ubuntu, aan supported.d/local en het archief
+# (onder PRIMOUS_TEST_ROOT). Toestand: locale_gen_fail.
+printf 'locale-gen %s\n' "$*" >>"$MOCK_LOG"
+[[ -f "$MOCK_STATE/locale_gen_fail" ]] && exit 1
+for name in "$@"; do
+    printf '%s.utf8\n' "${name%%.*}" >>"$MOCK_STATE/locales"
+done
+if [[ -n "${PRIMOUS_TEST_ROOT:-}" ]]; then
+    mkdir -p "$PRIMOUS_TEST_ROOT/var/lib/locales/supported.d" "$PRIMOUS_TEST_ROOT/usr/lib/locale"
+    for name in "$@"; do
+        printf '%s UTF-8\n' "$name" >>"$PRIMOUS_TEST_ROOT/var/lib/locales/supported.d/local"
+    done
+    printf 'archief\n' >>"$PRIMOUS_TEST_ROOT/usr/lib/locale/locale-archive"
+fi
+exit 0

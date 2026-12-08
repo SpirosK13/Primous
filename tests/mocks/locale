@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Nep-'locale' voor de moduletests (#15). Toestand: $MOCK_STATE/locales (één
+# locale per regel, zoals 'locale -a'); ontbreekt het bestand, dan alleen C/POSIX.
+printf 'locale %s\n' "$*" >>"$MOCK_LOG"
+if [[ "$*" == "-a" ]]; then
+    if [[ -f "$MOCK_STATE/locales" ]]; then
+        cat "$MOCK_STATE/locales"
+    else
+        printf 'C\nC.utf8\nPOSIX\n'
+    fi
+fi
+exit 0

@@ -148,6 +148,24 @@ artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait
 Op een eigen machine eerst `--audit-only`, daarna met een snapshot de volledige run,
 herstarten en het dagelijkse werk controleren.
 
+### Moduletests (voorbereid, niet op `main`)
+
+> **Gepland.** Voorbereid op de branches van de module-issues van Epic
+> [#6](https://github.com/SpirosK13/Primous/issues/6); nog niet op `main`.
+
+Moduletests (`tests/<module>.bats`) laden `tests/module_helper.bash`. Iedere test draait
+in een zandbak met een kopie van de module, een testdoelmap (`PRIMOUS_TEST_ROOT`) in
+plaats van `/` en een `PATH` met alleen nep-commando's uit `tests/mocks/`; er wordt
+nooit iets op de host gewijzigd. Zolang de bibliotheken van #10, #11 en #14 niet op de
+branch staan, vervangen `tests/module_doubles.bash` en `tests/fixtures/report_double.py`
+die interfaces; de tests controleren ook dat de module zonder die interfaces
+`not_implemented` meldt en niets wijzigt. Iedere module heeft positieve en negatieve
+tests, een idempotentietest (tweede run), een driftest en een hersteltest
+(`backup_restore` geeft de uitgangssituatie terug). Modules weigeren
+`PRIMOUS_TEST_ROOT` bij uitvoering als root; draait de testsuite als root, dan voert
+`module_helper.bash` de module uit als `nobody` (`setpriv`). Echte herstarts,
+initramfs- en LUKS-validatie volgen op de VM-infrastructuur (#25).
+
 ## Gepland
 
 > **Gepland.** Nog niet beschikbaar.
