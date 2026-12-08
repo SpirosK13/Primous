@@ -49,6 +49,27 @@ jobs:
         with:
           persist-credentials: false
 
+      # R20: eerst opruimen, daarna pas het token klaarzetten, zodat het token zo
+      # kort mogelijk op de runner staat. De runner is een wegwerpmachine met
+      # tientallen GB aan voorgeïnstalleerde toolchains die Primous niet
+      # gebruikt; aide --init (CIS-regel aide_build_database) scant het hele
+      # bestandssysteem. Het CIS-profiel zelf blijft volledig (geen tailoring,
+      # geen uitsluiting van AIDE-controles).
+      - name: Runner opruimen (niet-gebruikte toolchains)
+        timeout-minutes: 8
+        run: |
+          df -h /
+          sudo rm -rf /opt/hostedtoolcache /opt/ghc /opt/microsoft /opt/google /opt/az \
+            /usr/local/lib/android /usr/local/.ghcup /usr/local/share/boost \
+            /usr/local/share/powershell /usr/local/share/chromium /usr/local/julia* \
+            /usr/share/dotnet /usr/share/swift /usr/lib/jvm
+          sudo docker system prune --all --force --volumes >/dev/null || true
+          df -h /
+          # Wat bootstrap, Ubuntu Pro, USG, de controles en de cleanup nodig hebben.
+          for cmd in sudo apt-get dpkg pro python3 git tar; do
+            command -v "$cmd" >/dev/null || { echo "::error::$cmd ontbreekt na het opruimen."; exit 1; }
+          done
+
       - name: Tokenbestand klaarzetten
         env:
           PRO_TOKEN: ${{ secrets.PRO_TOKEN }}
@@ -60,22 +81,10 @@ jobs:
           umask 077
           printf '%s\n' "$PRO_TOKEN" > "$RUNNER_TEMP/pro-token"
 
-      # De runner is een wegwerpmachine met tientallen GB aan voorgeïnstalleerde
-      # toolchains die Primous niet gebruikt. aide --init (CIS-regel
-      # aide_build_database) scant het hele bestandssysteem; zonder deze mappen
-      # blijft die scan beperkt tot een gewoon Ubuntu-systeem. Het CIS-profiel
-      # zelf blijft volledig (geen tailoring).
-      - name: Runner opruimen (niet-gebruikte toolchains)
-        run: |
-          df -h /
-          sudo rm -rf /opt/hostedtoolcache /opt/ghc /opt/microsoft /opt/google /opt/az \
-            /usr/local/lib/android /usr/local/.ghcup /usr/local/share/boost \
-            /usr/local/share/powershell /usr/local/share/chromium /usr/local/julia* \
-            /usr/share/dotnet /usr/share/swift /usr/lib/jvm
-          sudo docker system prune --all --force --volumes >/dev/null || true
-          df -h /
-
+      # R22: eigen grens van 160 minuten, zodat binnen de job-time-out van 180
+      # minuten tijd overblijft voor ontkoppelen, token wissen en het rapport.
       - name: bootstrap.sh (${{ inputs.mode }})
+        timeout-minutes: 160
         env:
           MODE: ${{ inputs.mode }}
         run: |
@@ -85,6 +94,7 @@ jobs:
 
       - name: Controles na de hardening
         if: inputs.mode == 'fix'
+        timeout-minutes: 5
         run: |
           if command -v sshd >/dev/null; then sudo sshd -t && echo "sshd-configuratie geldig"; fi
           sudo nft list ruleset > "$RUNNER_TEMP/ruleset.txt"
@@ -92,8 +102,21 @@ jobs:
           tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"
           sudo -n true && echo "sudo werkt nog"
 
+      # R21: eerst ontkoppelen en het token wissen (het belangrijkste), daarna pas
+      # het rapport. Een mislukte statuscontrole geldt niet als "niet gekoppeld";
+      # een niet bevestigde ontkoppeling laat de job falen.
+      - name: Ubuntu Pro ontkoppelen en token wissen
+        if: always()
+        timeout-minutes: 5
+        run: |
+          rc=0
+          scripts/ci-pro-cleanup.sh "$RUNNER_TEMP/pro-token" || rc=$?
+          rm -f "$RUNNER_TEMP/pro-token"
+          exit "$rc"
+
       - name: USG-rapport verzamelen
         if: always()
+        timeout-minutes: 5
         run: |
           mkdir -p "$RUNNER_TEMP/usg-report"
           sudo sh -c "cp -r /var/lib/usg/. '$RUNNER_TEMP/usg-report/'" || true
@@ -101,19 +124,10 @@ jobs:
 
       - name: USG-rapport uploaden
         if: always()
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: usg-report-${{ inputs.mode }}
           path: ${{ runner.temp }}/usg-report
           retention-days: 7
           if-no-files-found: ignore
-
-      - name: Ubuntu Pro ontkoppelen en token wissen
-        if: always()
-        run: |
-          if sudo pro status --format json | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("attached") else 1)'; then
-            sudo pro detach --assume-yes || echo "::warning::Ontkoppelen mislukt; verwijder de machine op ubuntu.com/pro/dashboard."
-          else
-            echo "Machine is niet (meer) aan Ubuntu Pro gekoppeld; ontkoppelen niet nodig."
-          fi
-          rm -f "$RUNNER_TEMP/pro-token"

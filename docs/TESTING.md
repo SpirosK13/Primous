@@ -135,6 +135,23 @@ artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait
 `cis (fix)` op `main` is voor hardeningwijzigingen een voorwaarde voor een release (zie
 [Releasegate](#releasegate)).
 
+Verloop en grenzen:
+
+- Vóórdat het token op de runner komt, verwijdert de workflow de voorgeïnstalleerde
+  toolchains die Primous niet gebruikt. Anders duurt het opbouwen van de AIDE-database
+  (`aide --init`, onderdeel van het volledige CIS-profiel) langer dan een uur.
+- `bootstrap.sh` heeft een eigen time-out van 160 minuten, de hele job 180 minuten.
+  Zo blijft tijd over voor de cleanup.
+- Na `bootstrap.sh` volgen altijd, ook na een fout of een time-out van de stap, eerst
+  het ontkoppelen en het wissen van het token (`scripts/ci-pro-cleanup.sh`) en daarna
+  het USG-rapport.
+- Een mislukte of onduidelijke statuscontrole geldt niet als "niet gekoppeld". Er volgt
+  dan toch een ontkoppelpoging. Als het ontkoppelen niet bevestigd is, faalt de job.
+- **Beperking:** stopt de runner onverwacht (bijvoorbeeld door een storing bij GitHub
+  of het afbreken van de runner zelf), dan draait de cleanup niet. De machine blijft
+  dan in het Ubuntu Pro-dashboard staan en moet daar handmatig worden verwijderd. Het
+  token zelf verdwijnt met de wegwerp-runner.
+
 ### Acceptatie vóór een release
 
 Op een eigen machine eerst `--audit-only`, daarna met een snapshot de volledige run,
