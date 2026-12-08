@@ -167,7 +167,7 @@ run_mod() {
     with_report
     run_mod mod_apt_validate
     [ "$status" -eq 0 ]
-    grep -q $'^check\t--module\tapt\t--id\tpackage-trust\t--severity\tcritical\t--ok' "$REPORT_LOG"
+    grep -q $'^check\t--module\tapt\t--id\tpackage_trust\t--severity\tcritical\t--ok' "$REPORT_LOG"
 }
 
 @test "validate registreert kritieke afwijkingen en faalt" {
@@ -175,8 +175,8 @@ run_mod() {
     with_report
     run_mod mod_apt_validate
     [ "$status" -eq 1 ]
-    grep -q -e $'--id\tinsecure-transport\t--severity\tcritical\t--fail' "$REPORT_LOG"
-    run grep -c 'package-trust' "$REPORT_LOG"
+    grep -q -e $'--id\tinsecure_transport\t--severity\tcritical\t--fail' "$REPORT_LOG"
+    run grep -c 'package_trust' "$REPORT_LOG"
     [ "$output" = 0 ]
 }
 

@@ -237,6 +237,9 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
   automatische correctie (actie `manual`, kritiek) voor onveilige APT-opties,
   ongeldige door Pro beheerde bestanden en niet te parsen bestanden. Goedgekeurde
   deploymentbronnen worden nooit gewijzigd.
+- Rapport (#11): iedere bevinding wordt een controle van module `apt` met het
+  bevinding-ID als controle-ID (`-` vervangen door `_`, bijv. `insecure_transport`); bij
+  een conform systeem de kritieke controle `package_trust`.
 - Deploymentbronnen: alleen via `deployment_sources` in het beleid, met HTTPS-URI's, een
   eigen sleutelbestand onder `/etc/apt/keyrings` (nooit gedeeld met een andere bron of
   met Ubuntu/Pro) en de sha256 van dat bestand.
