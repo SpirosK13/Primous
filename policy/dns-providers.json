@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "owner": "#17",
+  "reference_date": "2026-12-08",
+  "description": "Goedgekeurde DoT-providers (B6) als data. evidence: verified = rechtstreeks getest (VM #25) of rechtstreeks bij de provider bevestigd; official = officiele bron via zoekmachine-extract, nog niet rechtstreeks gecontroleerd; unconfirmed = aanname of alleen derde-partijbron. Activering vereist voor iedere verplichte eigenschap value true met evidence verified, minstens een verified adres en geen open beslispunten. Zie docs/DNS.md.",
+  "resolver": {
+    "definitive": null,
+    "definitive_decision": "M-DNS1",
+    "initial": "systemd-resolved"
+  },
+  "health": {
+    "signed_probe_name": ".",
+    "bogus_test_name": null,
+    "bogus_test_name_decision": "M-DNS8"
+  },
+  "providers": [
+    {
+      "id": "quad9_unfiltered",
+      "name": "Quad9 Unfiltered",
+      "tls_name": "dns10.quad9.net",
+      "port": 853,
+      "jurisdiction": "CH",
+      "addresses": [
+        { "address": "9.9.9.10", "evidence": "official", "source": "https://docs.quad9.net/services/" },
+        { "address": "149.112.112.10", "evidence": "official", "source": "https://docs.quad9.net/services/" },
+        { "address": "2620:fe::10", "evidence": "official", "source": "https://quad9.net/service/service-addresses-and-features/" },
+        { "address": "2620:fe::fe:10", "evidence": "official", "source": "https://quad9.net/service/service-addresses-and-features/" }
+      ],
+      "properties": {
+        "dot": { "value": true, "evidence": "official", "source": "https://docs.quad9.net/services/" },
+        "certificate_name": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN op VM #25 (TLS-handshake met naamcontrole)" },
+        "dnssec_passthrough": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN op VM #25 (DO-bit, RRSIG en lokale validatie)" },
+        "no_filtering": { "value": true, "evidence": "official", "source": "https://quad9.net/service/service-addresses-and-features/" },
+        "no_ecs": { "value": true, "evidence": "official", "source": "https://quad9.net/news/blog/quad9-enables-dnssec-on-all-service-endpoints/" },
+        "no_query_logging": { "value": true, "evidence": "official", "source": "https://quad9.net/privacy/policy/" },
+        "european_jurisdiction": { "value": null, "evidence": "official", "source": "Stichting naar Zwitsers recht; of dit als Europese jurisdictie telt is M-DNS3" }
+      },
+      "open_decisions": ["M-DNS3"],
+      "notes": [
+        "Sinds 2026-11-24 niet beschikbaar voor gebruikers in Frankrijk (M-DNS5); daar valt Primous structureel terug op de volgende provider en rapporteert dat.",
+        "Valideert sinds 2026-06-15 ook zelf DNSSEC; dat vervangt de verplichte lokale validatie (B6) niet."
+      ]
+    },
+    {
+      "id": "restena",
+      "name": "Restena",
+      "tls_name": "dnspub.restena.lu",
+      "port": 853,
+      "jurisdiction": "LU",
+      "addresses": [
+        { "address": "158.64.1.29", "evidence": "official", "source": "https://restena.lu/en/document/190-configuring-your-server-public-dns-resolver" },
+        { "address": "2001:a18:1::29", "evidence": "official", "source": "https://restena.lu/en/document/190-configuring-your-server-public-dns-resolver" }
+      ],
+      "properties": {
+        "dot": { "value": true, "evidence": "official", "source": "https://restena.lu/en/service/public-dns-resolver" },
+        "certificate_name": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN op VM #25" },
+        "dnssec_passthrough": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN op VM #25" },
+        "no_filtering": { "value": true, "evidence": "official", "source": "https://restena.lu/en/service/public-dns-resolver" },
+        "no_ecs": { "value": null, "evidence": "unconfirmed", "source": "Niet gevonden; NOG TE TESTEN op VM #25 en schriftelijk bevestigen (M-DNS4)" },
+        "no_query_logging": { "value": null, "evidence": "unconfirmed", "source": "Geen resolver-specifiek privacybeleid gevonden (M-DNS4)" },
+        "european_jurisdiction": { "value": true, "evidence": "official", "source": "Fondation RESTENA, Luxemburg (EU)" }
+      },
+      "open_decisions": ["M-DNS4"],
+      "notes": [
+        "dns1/dns2.restena.lu zijn voor onderwijs- en onderzoeksinstellingen en vallen buiten deze keuze."
+      ]
+    },
+    {
+      "id": "digitalcourage",
+      "name": "Digitalcourage",
+      "tls_name": "dns3.digitalcourage.de",
+      "port": 853,
+      "jurisdiction": "DE",
+      "addresses": [
+        { "address": "5.9.164.112", "evidence": "official", "source": "https://digitalcourage.de/support/zensurfreier-dns-server" },
+        { "address": "2a01:4f8:251:554::2", "evidence": "unconfirmed", "source": "Alleen derde-partijlijsten; NOG TE TESTEN op VM #25" }
+      ],
+      "properties": {
+        "dot": { "value": true, "evidence": "official", "source": "https://digitalcourage.de/support/zensurfreier-dns-server" },
+        "certificate_name": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN op VM #25" },
+        "dnssec_passthrough": { "value": null, "evidence": "unconfirmed", "source": "Alleen derde-partijbron; NOG TE TESTEN op VM #25" },
+        "no_filtering": { "value": null, "evidence": "unconfirmed", "source": "Zensurfrei volgens operator; NOG TE TESTEN (M-DNS4)" },
+        "no_ecs": { "value": null, "evidence": "unconfirmed", "source": "Niet vermeld; NOG TE TESTEN op VM #25 (M-DNS4)" },
+        "no_query_logging": { "value": true, "evidence": "official", "source": "https://digitalcourage.de/support/zensurfreier-dns-server" },
+        "european_jurisdiction": { "value": true, "evidence": "official", "source": "Digitalcourage e.V., Duitsland (EU)" }
+      },
+      "open_decisions": ["M-DNS4"],
+      "notes": []
+    }
+  ]
+}

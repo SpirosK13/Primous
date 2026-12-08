@@ -160,3 +160,27 @@ herstarten en het dagelijkse werk controleren.
   als voorwaarde voor een release.
 - **Moduletests**: elk functioneel issue van Epic [#6](https://github.com/SpirosK13/Primous/issues/6)
   levert eigen positieve en negatieve tests.
+
+### DNS (#17, voorbereidend)
+
+Op de branch van [#17](https://github.com/SpirosK13/Primous/issues/17), niet op `main`:
+
+- `tests/dns.bats` (draait in de check `bats`): modulecontract, preflight, fail closed
+  zonder integratie of zonder activeerbare provider, initiële modus met prioriteit,
+  neutralisatie van per-link DNS, herstel na mislukte validatie of herlaadactie, kritieke
+  controles (per-link servers, bogus geaccepteerd, onveilige configuratie) en de
+  health-ronde (lock bezet, failover na 3, failback na 5, volledige uitval). Draait in een
+  kopie van de installatie met `PRIMOUS_TEST_ROOT`; `lib/dns.sh` voert dan alleen
+  commando's uit `$PRIMOUS_TEST_ROOT/bin` uit (testdoubles uit `tests/fixtures/dns/bin/`),
+  zodat de echte DNS van de host nooit wordt geraakt.
+- `tests/py/test_dns_policy.py` (aangeroepen vanuit `tests/dns.bats`): providerdata,
+  activeringsregel, synchronisatie met `policy/network/dns.json`, generatoren en
+  weigering van iedere verzwakking (resolved en Unbound), hysterese inclusief flapping en
+  volledige uitval, DNS-wireformat en een echte TLS-verbinding met een lokale testserver
+  (geldig certificaat, onvertrouwde CA, verkeerde naam, uitgeschakelde validatie,
+  SERVFAIL, vervalst ID).
+- **Nog te testen op VM #25** per ondersteunde versie: echte DoT en certificaten per
+  provider, ECS en filtering, lokale DNSSEC-validatie met een bogus-naam (M-DNS8),
+  DHCP/RDNSS-neutralisatie met NetworkManager en netplan/networkd, IPv4-only en
+  dual-stack, geen plaintext-lekken (verkeersopname), herstart, drift en offline herstel,
+  en resolutie voor APT/Pro/USG. Werking onder de definitieve firewall: #9.

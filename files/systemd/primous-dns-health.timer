@@ -1,0 +1,13 @@
+# Beheerd door Primous (#17). Periodieke DNS-health-check met failover/failback.
+# Installatie en activering: integratie pending (installatiepad, #7); zie docs/DNS.md.
+[Unit]
+Description=Primous DNS-health-check (failover en failback van DoT-providers)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=primous-dns-health.service
+
+[Install]
+WantedBy=timers.target

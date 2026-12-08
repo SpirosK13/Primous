@@ -83,7 +83,9 @@ eigenaar-issue maakt van zijn geplande fase een module bij de integratie.
 | 7 | `usg` | module | [#8](https://github.com/SpirosK13/Primous/issues/8) | ja | ja |
 | 8 | `cis` | module | #8 | ja | — |
 | 9 | `cis_baseline` | gepland | #8 | `not_implemented` | — |
-| 10–15 | `locale`, `fqdn`, `dns`, `nts`, `apt_sources`, `auto_updates` | gepland | #15, #16, #17, #18, #21, #22 | `not_implemented` | — |
+| 10–11 | `locale`, `fqdn` | gepland | #15, #16 | `not_implemented` | — |
+| 12 | `dns` | module (voorbereidend, faalt gesloten) | [#17](https://github.com/SpirosK13/Primous/issues/17) | ja | — |
+| 13–15 | `nts`, `apt_sources`, `auto_updates` | gepland | #18, #21, #22 | `not_implemented` | — |
 | 16 | `firewall` | module | [#9](https://github.com/SpirosK13/Primous/issues/9) | ja | — |
 | 17–18 | `password`, `luks` | gepland | [#19](https://github.com/SpirosK13/Primous/issues/19), [#20](https://github.com/SpirosK13/Primous/issues/20) | `not_implemented` | — |
 | 19 | `cis_audit` | module | #8 | ja | ja |
@@ -300,6 +302,12 @@ De volledige tekst van de besluiten staat in Epic #6.
 | Documentatieproces | [#3](https://github.com/SpirosK13/Primous/issues/3) |
 | Versiebeheer en releases | [#4](https://github.com/SpirosK13/Primous/issues/4) |
 | Rulesets en Actions-beleid | [#5](https://github.com/SpirosK13/Primous/issues/5) |
+
+### Moduleontwerpen
+
+| Module | Ontwerp | Status |
+| --- | --- | --- |
+| DNS (#17) | [DNS.md](DNS.md) | Voorbereidend op een eigen branch; niet op `main` |
 
 ### Buiten scope
 

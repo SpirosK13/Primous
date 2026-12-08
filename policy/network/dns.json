@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "module": "dns",
+  "destinations": [
+    {
+      "purpose": "DoT Quad9 Unfiltered (dns10.quad9.net)",
+      "protocol": "tcp",
+      "port": 853,
+      "addresses": [
+        "9.9.9.10",
+        "149.112.112.10",
+        "2620:fe::10",
+        "2620:fe::fe:10"
+      ],
+      "dynamic": false
+    },
+    {
+      "purpose": "DoT Restena (dnspub.restena.lu)",
+      "protocol": "tcp",
+      "port": 853,
+      "addresses": [
+        "158.64.1.29",
+        "2001:a18:1::29"
+      ],
+      "dynamic": false
+    },
+    {
+      "purpose": "DoT Digitalcourage (dns3.digitalcourage.de)",
+      "protocol": "tcp",
+      "port": 853,
+      "addresses": [
+        "5.9.164.112"
+      ],
+      "dynamic": false
+    }
+  ]
+}
