@@ -23,9 +23,14 @@ setup() {
     unset WITH_BACKUP MOCK_DPKG_ARCH
 }
 
+# Git bewaart geen lege mappen: sources.list.d (op Ubuntu altijd aanwezig) wordt
+# hier aangemaakt. FIXTURE_REF is de ongewijzigde uitgangstoestand.
 use_fixture() {
     export PRIMOUS_TEST_ROOT="$BATS_TEST_TMPDIR/root"
-    cp -a "$REPO/tests/fixtures/apt/$1" "$PRIMOUS_TEST_ROOT"
+    FIXTURE_REF="$BATS_TEST_TMPDIR/ref"
+    cp -a "$REPO/tests/fixtures/apt/$1" "$FIXTURE_REF"
+    mkdir -p "$FIXTURE_REF/etc/apt/sources.list.d"
+    cp -a "$FIXTURE_REF" "$PRIMOUS_TEST_ROOT"
 }
 
 with_report() {
@@ -105,7 +110,7 @@ run_mod() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"disable"*"/etc/apt/sources.list"* ]]
     [[ "$output" == *"write"*"/etc/apt/sources.list.d/ubuntu.sources"* ]]
-    run diff -r "$REPO/tests/fixtures/apt/jammy-installer" "$PRIMOUS_TEST_ROOT"
+    run diff -r "$FIXTURE_REF" "$PRIMOUS_TEST_ROOT"
     [ "$status" -eq 0 ]
 }
 
@@ -114,7 +119,7 @@ run_mod() {
     run_mod mod_apt_sources_apply
     [ "$status" -eq 1 ]
     [[ "$output" == *not_implemented* ]]
-    run diff -r "$REPO/tests/fixtures/apt/jammy-installer" "$PRIMOUS_TEST_ROOT"
+    run diff -r "$FIXTURE_REF" "$PRIMOUS_TEST_ROOT"
     [ "$status" -eq 0 ]
 }
 

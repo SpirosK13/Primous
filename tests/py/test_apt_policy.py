@@ -40,6 +40,8 @@ class AptPolicyTest(unittest.TestCase):
     def fixture(self, name):
         root = os.path.join(self.tmp, name)
         shutil.copytree(os.path.join(FIXTURES, name), root, symlinks=True)
+        # Git bewaart geen lege mappen; op Ubuntu bestaat sources.list.d altijd.
+        os.makedirs(os.path.join(root, "etc", "apt", "sources.list.d"), exist_ok=True)
         return root
 
     def run_tool(self, *args, root=None, policy=None):
