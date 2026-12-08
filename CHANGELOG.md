@@ -8,6 +8,7 @@ en het project gebruikt [Semantic Versioning](https://semver.org/lang/nl/).
 ## [Unreleased]
 
 ### Added
+
 - `bootstrap.sh`: CIS Level 1 Workstation via de Ubuntu Security Guide (`usg fix` en `usg audit`), met bevestiging vooraf.
 - `bootstrap.sh`: opties `--skip-cis`, `--audit-only`, `--pro-token-file`, `--yes`, `--version` en `--help`.
 - `bootstrap.sh`: firewall met standaard weigeren (nftables, CIS `nftables_ensure_default_deny_policy`) na `usg fix`, met syntaxcontrole, back-up en terugzetten bij een fout.
@@ -18,10 +19,13 @@ en het project gebruikt [Semantic Versioning](https://semver.org/lang/nl/).
 - GitHub Actions: ShellCheck, Commitlint (PR-titels) en automatische releases bij een tag.
 - Dependabot voor GitHub Actions, PR-template en `.editorconfig`.
 - Tests in drie lagen: ShellCheck en shfmt, unittests met bats (`tests/`) en een integratietest op een Ubuntu 24.04-runner; handmatige CIS-integratietest met Ubuntu Pro.
+- Docs as Code: `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, issue-template en PR-template met verplichte documentatie-impact.
+- GitHub Actions: documentatiecontrole (`docs`) met markdownlint, verplichte documenten, interne links en de documentatie-impactverklaring van iedere PR.
 
 ## [0.1.0] - 2026-12-05
 
 ### Added
+
 - `bootstrap.sh`: werkt het systeem bij met `apt update`, `upgrade`,
   `dist-upgrade` en `autoremove --purge`; vraagt zelf om sudo en meldt
   of een herstart nodig is.
