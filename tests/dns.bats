@@ -35,9 +35,11 @@ use_fixture_providers() {
 
 # Testdoubles voor de integratiefuncties van #7 (lock), #10 (back-up) en #14 (config).
 load_integration_doubles() {
+    # Exitcodes volgens lib/lock.sh van #7: 1 bezet, 2 niet aan te maken.
     lock_acquire() {
         printf 'lock_acquire %s\n' "$*" >>"$MOCK_LOG"
-        [[ ! -e "$MOCK_STATE/lock_busy" ]]
+        [[ -e "$MOCK_STATE/lock_error" ]] && return 2
+        [[ ! -e "$MOCK_STATE/lock_busy" ]] || return 1
     }
     lock_release() { printf 'lock_release %s\n' "$*" >>"$MOCK_LOG"; }
     config_get_array() {
@@ -293,6 +295,17 @@ resolved_dropin() {
     touch "$MOCK_STATE/lock_busy"
     run dns_health_run
     [ "$status" -eq 0 ]
+    run grep -q '^probe' "$MOCK_LOG"
+    [ "$status" -ne 0 ]
+}
+
+@test "health: een lock die niet aan te maken is, is kritiek" {
+    use_fixture_providers
+    load_module
+    load_integration_doubles
+    touch "$MOCK_STATE/lock_error"
+    run dns_health_run
+    [ "$status" -eq 1 ]
     run grep -q '^probe' "$MOCK_LOG"
     [ "$status" -ne 0 ]
 }

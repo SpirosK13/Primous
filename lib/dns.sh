@@ -325,9 +325,14 @@ sys.exit(1) if n is None else print(n)' "$PRIMOUS_ROOT/policy/dns-providers.json
 dns_health_run() {
     local order failover failback state results decision action target provider rc=0
     dns__require lock_acquire lock_release config_get config_get_array || return 1
-    if ! lock_acquire primous 0; then
+    local lock_rc=0
+    lock_acquire primous 0 || lock_rc=$?
+    if ((lock_rc == 1)); then
         dns__log INFO "andere Primous-uitvoering actief; health-ronde overgeslagen"
         return 0
+    elif ((lock_rc != 0)); then
+        dns__log ERROR "lock primous kon niet worden aangemaakt (exitcode $lock_rc)"
+        return 1
     fi
     {
         order="$(dns__order)" &&
