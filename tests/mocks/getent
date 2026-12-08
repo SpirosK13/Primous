@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Nep-'getent' voor de moduletests (#16): alleen 'getent hosts NAAM', opgelost uit
+# /etc/hosts onder PRIMOUS_TEST_ROOT (zoals nsswitch 'files'). Exitcode 2 als de naam
+# niet voorkomt.
+printf 'getent %s\n' "$*" >>"$MOCK_LOG"
+if [[ "${1:-}" != hosts || $# -ne 2 ]]; then
+    echo "nep-getent: niet ondersteund: $*" >&2
+    exit 1
+fi
+while read -r -a fields; do
+    [[ ${#fields[@]} -ge 2 && "${fields[0]}" != \#* ]] || continue
+    for alias in "${fields[@]:1}"; do
+        [[ "$alias" == \#* ]] && break
+        if [[ "$alias" == "$2" ]]; then
+            printf '%-15s %s\n' "${fields[0]}" "${fields[*]:1}"
+            exit 0
+        fi
+    done
+done <"$PRIMOUS_TEST_ROOT/etc/hosts"
+exit 2
