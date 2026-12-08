@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "supported": ["22.04", "24.04"],
+  "candidates": ["26.04"],
+  "excluded": { "20.04": "technische beperkingen (B1)" }
+}

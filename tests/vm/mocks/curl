@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Nep-curl voor tests/vm_infra.bats: levert bestanden uit $MOCK_IMAGES op basis van
+# de bestandsnaam in de URL; geen netwerk.
+set -euo pipefail
+
+printf 'curl %s\n' "$*" >>"$MOCK_LOG"
+out="" url=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o) out="$2" && shift ;;
+        https://*) url="$1" ;;
+    esac
+    shift
+done
+src="$MOCK_IMAGES/${url##*/}"
+[[ -n "$out" && -f "$src" ]] || exit 22
+cp "$src" "$out"

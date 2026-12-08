@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Nep-ssh voor tests/vm_infra.bats: emuleert een VM zonder iets op de host uit te
+# voeren. Logt argv (om te bewijzen dat er geen geheimen in staan) en bewaart stdin.
+# Toestand in $MOCK_STATE; gedrag via MOCK_*-variabelen.
+set -euo pipefail
+
+printf 'ssh %s\n' "$*" >>"$MOCK_LOG"
+cmd="${!#}"
+# De testinterface verpakt commando's als 'bash -c <%q>' (en voor root 'sudo -n bash -c').
+# Pak dat uit om op de inhoud te kunnen matchen; dit voert niets uit.
+while [[ "$cmd" == "bash -c "* || "$cmd" == "sudo -n bash -c "* ]]; do
+    eval "set -- $cmd"
+    cmd="${!#}"
+done
+n=$(($(cat "$MOCK_STATE/ssh.count" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$MOCK_STATE/ssh.count"
+
+# Nog aan het opstarten of (bij een hangende herstart) nooit meer bereikbaar.
+if [[ -e "$MOCK_STATE/down" ]] || ((n <= ${MOCK_SSH_FAIL_FIRST:-0})); then
+    exit 255
+fi
+# De VM is "uit" als het QEMU-proces niet meer bestaat.
+[[ -e "$MOCK_STATE/qemu.pid" ]] && ! kill -0 "$(cat "$MOCK_STATE/qemu.pid")" 2>/dev/null && exit 255
+
+save_stdin() { cat >"$MOCK_STATE/$1"; }
+
+case "$cmd" in
+    *"pro attach"*)
+        save_stdin attach-stdin
+        touch "$MOCK_STATE/attached"
+        exit "${MOCK_PRO_ATTACH_RC:-0}"
+        ;;
+    *"pro detach"*)
+        if [[ -n "${MOCK_PRO_DETACH_FAIL:-}" ]]; then exit 1; fi
+        rm -f "$MOCK_STATE/attached"
+        echo detached >>"$MOCK_STATE/detach.count"
+        ;;
+    *"systemctl reboot"*)
+        if [[ -n "${MOCK_REBOOT_HANG:-}" ]]; then
+            touch "$MOCK_STATE/down"
+        else
+            echo "boot-$((n + 1000))" >"$MOCK_STATE/boot_id"
+        fi
+        exit 255
+        ;;
+    *boot_id*)
+        [[ -f "$MOCK_STATE/boot_id" ]] || echo boot-1 >"$MOCK_STATE/boot_id"
+        cat "$MOCK_STATE/boot_id"
+        ;;
+    *"is-system-running"*) echo running ;;
+    *"cloud-init status"*) exit 0 ;;
+    *luksFormat* | *"cryptsetup open"*) save_stdin "luks-stdin.$n" ;;
+    *"/mnt/primous-test-data/marker"*)
+        if [[ "$cmd" == cat* ]]; then printf primous-reboot-marker; fi
+        ;;
+    *"tar -C / -cf -"*)
+        # Verzamelen: lever de nep-VM-inhoud uit $MOCK_STATE/vmfs.
+        mkdir -p "$MOCK_STATE/vmfs"
+        tar -C "$MOCK_STATE/vmfs" -cf - .
+        ;;
+    *"-xf -"*)
+        tar -tf - >>"$MOCK_STATE/copied.lst"
+        ;;
+    *"unshare --mount"*) exit "${MOCK_PREFLIGHT_RC:-3}" ;;
+    *VERSION_ID*) printf '%s' "${MOCK_VERSION_ID:-24.04}" ;;
+    *"bootstrap.sh --help"*) echo "gebruik: bootstrap.sh" ;;
+    *"bootstrap.sh --version"*) echo "${MOCK_BOOTSTRAP_VERSION:-onbekend}" ;;
+    *"policy/ubuntu-support.json"*) [[ -n "${MOCK_HAS_POLICY:-}" ]] ;;
+    *sleep-forever*) sleep 300 ;;
+    *fail-here*) exit 1 ;;
+    *) cat >/dev/null || true ;;
+esac

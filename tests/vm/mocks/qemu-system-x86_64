@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Nep-QEMU voor tests/vm_infra.bats: "start" een VM als slapend proces en schrijft
+# het pidfile zoals qemu -daemonize -pidfile doet.
+set -euo pipefail
+
+printf 'qemu-system-x86_64 %s\n' "$*" >>"$MOCK_LOG"
+[[ -z "${MOCK_QEMU_FAIL:-}" ]] || exit 1
+pidfile=""
+while [[ $# -gt 0 ]]; do
+    [[ "$1" == "-pidfile" ]] && pidfile="$2"
+    shift
+done
+[[ -n "$pidfile" ]] || exit 1
+setsid sleep 600 </dev/null >/dev/null 2>&1 &
+echo $! >"$pidfile"
+cp "$pidfile" "$MOCK_STATE/qemu.pid"
