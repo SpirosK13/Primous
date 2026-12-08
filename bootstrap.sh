@@ -36,6 +36,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/lock.sh"
 # shellcheck source=lib/pro.sh
 . "$SCRIPT_DIR/lib/pro.sh"
+# shellcheck source=lib/drift.sh
+. "$SCRIPT_DIR/lib/drift.sh"
 
 # --- De keten ------------------------------------------------------------------
 # Eén geordende lijst in de runtimevolgorde van Epic #6. Per regel:
@@ -258,6 +260,10 @@ for id in "${SELECTED[@]}"; do
     core_set_phase preflight "$id"
     "mod_${id}_preflight"
 done
+# Driftcontract, ketenvolgorde, eerdere onvolledige uitvoering en onverenigbare
+# uitbreidingen (#12); alleen lezen.
+core_set_phase preflight drift
+drift_preflight "${SELECTED[@]}"
 core_set_phase init
 echo "Preflight geslaagd."
 
@@ -271,6 +277,7 @@ for id in "${SELECTED[@]}"; do
         PLANNED+=("$id (${CHAIN_OWNER[$id]})")
     fi
 done
+PLAN+="$(drift_plan)"$'\n'
 PLAN="$(sed '/^$/d' <<<"$PLAN")"
 
 if [[ -n "$PLAN" ]]; then
@@ -294,16 +301,22 @@ if [[ -n "$PLAN" ]]; then
 fi
 
 # --- Uitvoering in ketenvolgorde -------------------------------------------------
+# Alleen een uitvoering die iets kan wijzigen (er was een overzicht), markeert zich als
+# bezig; zo herkent een volgende uitvoering een afgebroken run (#12).
+if [[ -n "$PLAN" ]]; then
+    drift_run_begin
+fi
 for id in "${SELECTED[@]}"; do
     if [[ "${CHAIN_TYPE[$id]}" != "module" ]]; then
         STEP_STATUS[$id]="not_implemented"
         continue
     fi
     core_set_phase apply "$id"
-    "mod_${id}_apply"
-    "mod_${id}_validate"
+    drift_run_module "$id"
     STEP_STATUS[$id]="ok"
 done
+core_set_phase apply drift
+drift_run_end
 core_set_phase "done"
 
 # --- Afronden ------------------------------------------------------------------

@@ -23,6 +23,7 @@ staan in [INTERFACES.md](INTERFACES.md).
 | `lib/core.sh` | Runtimecontext, uitvoerings-ID, exitcodes, terminaluitvoer, afgeschermde testhaken en controle van secretbestanden |
 | `lib/lock.sh` | Lokale locking met `flock` (zie [Locking](#locking)) |
 | `lib/pro.sh` | Alleen-lezende hulpfuncties voor Ubuntu Pro en USG en het vaste CIS-profiel |
+| `lib/drift.sh`, `lib/py/drift.py` | Driftorkestratie van #12 (zie [Drift en idempotentie](#drift-en-idempotentie)); alleen op de branch van #12 |
 | `lib/py/policy.py` | Strikte lezer van het centrale beleid in `policy/` (`python3 -I`) |
 | `modules/<id>.sh` | Eén module per verantwoordelijkheid (zie [Modules](#modules)) |
 | `policy/ubuntu-support.json` | Centrale lijst van Ubuntu LTS-versies (B1) |
@@ -184,6 +185,20 @@ tmpfs en de kernel geeft een `flock` vrij zodra het proces eindigt; een achterge
 lockbestand blokkeert dus nooit. Achtergrondtaken (#12, #17, #22) en de hervalidatie
 (#24) gebruiken dezelfde interface niet-blokkerend; zie
 [INTERFACES.md](INTERFACES.md#locking-en-coördinatie-eigenaar-7).
+
+### Drift en idempotentie
+
+> Voorbereid op de branch van [#12](https://github.com/SpirosK13/Primous/issues/12); niet
+> op `main`.
+
+Iedere uitvoering beoordeelt per configuratiemodule de gewenste tegenover de actuele
+toestand en corrigeert alleen binnen de beheerde scope van die module, op haar plaats in
+de keten (dus na de USG-fix, B10). Zonder drift wordt niets herschreven; deployment-
+uitbreidingen (#9) blijven ongemoeid en een onverenigbare uitbreiding stopt de run. Een
+afgebroken uitvoering wordt bij de volgende uitvoering herkend. Er is geen permanente
+driftservice; drift draait alleen onder de lock van #7. Nog geen module in de keten levert
+de driftinterface. Contract, rebasepunten per module en beslispunten:
+[INTERFACES.md](INTERFACES.md#drift-en-idempotentie-eigenaar-12).
 
 ### Secrets
 
