@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 TOOL = os.path.join(REPO, "lib", "py", "apt_policy.py")
 POLICY = os.path.join(REPO, "policy", "apt-sources.json")
-NETWORK = os.path.join(REPO, "policy", "network", "apt.json")
+NETWORK = os.path.join(REPO, "policy", "network", "apt_sources.json")
 FIXTURES = os.path.join(REPO, "tests", "fixtures", "apt")
 
 
@@ -65,7 +65,7 @@ class AptPolicyTest(unittest.TestCase):
         return {a["path"]: a["action"] for a in json.loads(res.stdout)["actions"]}
 
     def apply_plan(self, root, **kw):
-        """Testdubbel voor modules/apt.sh apply: voert het plan uit op de testmap."""
+        """Testdubbel voor modules/apt_sources.sh apply: voert het plan uit op de testmap."""
         for path, action in self.plan(root, **kw).items():
             host = os.path.join(root, path.lstrip("/"))
             if action in ("write", "disable"):

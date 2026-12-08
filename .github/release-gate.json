@@ -11,7 +11,7 @@
   "conditional": [
     {
       "description": "Echte CIS-integratietest met Ubuntu Pro en volledige hardening (workflow 'Integratie CIS (Ubuntu Pro)', modus fix, op main)",
-      "paths": ["bootstrap.sh", "files/"],
+      "paths": ["bootstrap.sh", "files/", "lib/", "modules/", "policy/"],
       "checks": [
         { "name": "cis (fix)", "workflow": ".github/workflows/integration-cis.yml", "events": ["workflow_dispatch"] }
       ]

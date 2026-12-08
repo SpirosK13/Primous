@@ -3,7 +3,7 @@
 
 Altijd uitvoeren met ``python3 -I``; alleen de standaardbibliotheek. Dit programma
 leest uitsluitend bestanden en schrijft alleen naar stdout/stderr: het wijzigt nooit
-APT-configuratie. Wijzigingen voert ``modules/apt.sh`` uit via de herstelinterface
+APT-configuratie. Wijzigingen voert ``modules/apt_sources.sh`` uit via de herstelinterface
 van #10.
 
 Beleid: ``<PRIMOUS_ROOT>/policy/apt-sources.json`` (centraal, in Git).
@@ -1013,7 +1013,7 @@ def cmd_audit(args):
         findings = [f for f in findings if f["id"] not in ("official-sources-drift", "legacy-sources-list")]
     result = {
         "schema_version": 1,
-        "module": "apt",
+        "module": "apt_sources",
         "phase": args.phase,
         "release": ctx.release,
         "ok": critical_count(findings) == 0,
@@ -1036,7 +1036,7 @@ def cmd_plan(args):
         for action, path, reason in plan:
             print(f"{action:8} {path}: {reason}")
         return EXIT_OK
-    emit({"schema_version": 1, "module": "apt", "actions": [{"action": a, "path": p, "reason": r} for a, p, r in plan]}, "json")
+    emit({"schema_version": 1, "module": "apt_sources", "actions": [{"action": a, "path": p, "reason": r} for a, p, r in plan]}, "json")
     return EXIT_OK
 
 
@@ -1084,7 +1084,7 @@ def cmd_drift(args):
     ctx = make_context(args)
     findings, _plan, _contents = analyse(ctx, "final")
     drift = [f for f in findings if f["drift"]]
-    emit({"schema_version": 1, "module": "apt", "drift": bool(drift), "findings": drift}, "json")
+    emit({"schema_version": 1, "module": "apt_sources", "drift": bool(drift), "findings": drift}, "json")
     return EXIT_FINDING if drift else EXIT_OK
 
 
@@ -1110,7 +1110,7 @@ def endpoint_list(policy):
 
 def cmd_endpoints(args):
     policy = validate_policy(load_json_strict(args.policy or default_policy_path()))
-    emit({"schema_version": 1, "module": "apt", "endpoints": endpoint_list(policy)}, "json")
+    emit({"schema_version": 1, "module": "apt_sources", "endpoints": endpoint_list(policy)}, "json")
     return EXIT_OK
 
 
@@ -1216,7 +1216,7 @@ def build_parser():
     with_arch(sub.add_parser("managed-paths")).set_defaults(func=cmd_managed_paths)
 
     p = sub.add_parser("policy-check")
-    p.add_argument("--network", help="pad naar policy/network/apt.json")
+    p.add_argument("--network", help="pad naar policy/network/apt_sources.json")
     p.set_defaults(func=cmd_policy_check)
     return parser
 

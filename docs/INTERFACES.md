@@ -55,9 +55,24 @@ De orchestrator zet vóór de eerste module de volgende variabelen (`readonly`, 
 | `PRIMOUS_LOG_DIR` | `/var/log/primous` (#11) |
 | `PRIMOUS_RUN_DIR` | `/run/primous` (locks) |
 
-Testhaken: paden worden alleen omgeleid als `PRIMOUS_TEST_ROOT` naar een testmap wijst.
-De orchestrator weigert testhaken bij een echte rootuitvoering (EUID 0) zonder expliciete
-testcontext; de exacte afscherming is eigendom van #7.
+Verfijning door #7 (geïmplementeerd in `lib/core.sh`):
+
+- `PRIMOUS_ORIG_USER`/`PRIMOUS_ORIG_UID` komen uit `SUDO_UID` (door sudo zelf gezet bij
+  de rechtenverhoging, niet door de aanroeper door te geven); zonder sudo is het de
+  uitvoerende gebruiker. Een ongeldige of onbekende uid geeft exitcode 2.
+- Modules gebruiken voor ieder absoluut systeempad `core_path /pad` (in de testcontext
+  onder de testmap), voor terminaluitvoer `say`, `step`, `warn`, `error` en voor een
+  kritieke fout `die` (exitcode 1). Logging naar bestand volgt met #11.
+- `core_reboot_reason TEKST` registreert een herstartreden voor de afrondingshook (#24);
+  `core_cleanup_add PAD` laat tijdelijke bestanden bij het afsluiten altijd opruimen.
+
+Testhaken: paden worden alleen omgeleid als `PRIMOUS_TEST_ROOT` naar een geldige testmap
+wijst: absoluut pad, geen symlink, eigendom van de uitvoerende gebruiker, niet schrijfbaar
+voor groep of anderen, met het markeringsbestand `.primous-test-root` van dezelfde
+gebruiker. Bij een rootuitvoering (EUID 0) moet de testmap dus van root zijn; dat is de
+expliciete testcontext. In de testcontext vervalt de rechtenverhoging en geldt
+`PRIMOUS_TEST_TTY` als terminal. Een ongeldige testmap of een andere `PRIMOUS_TEST_`-variabele
+zonder testcontext geeft exitcode 2, vóór de rechtenverhoging.
 
 ## Exitcodes (eigenaar #7)
 
@@ -70,7 +85,12 @@ testcontext; de exacte afscherming is eigendom van #7.
 | 4 | Andere Primous-uitvoering actief (lock bezet) | nee |
 
 Een afgewezen bevestiging stopt zonder wijzigingen; de exitcode daarvan blijft voorlopig 0,
-zoals nu **(M1)**. Een geldige CIS-audit met afwijkingen blijft een waarschuwing, geen fout.
+zoals nu **(M1)**. Dat geldt ook voor "Stoppen" in het interactieve Pro-menu. Een
+bevestiging die nodig is zonder terminal en zonder `--yes` geeft exitcode 2 (na de
+preflight, zonder wijzigingen) **(M9)**. Een geldige CIS-audit met afwijkingen blijft een
+waarschuwing, geen fout. Zolang de rapportage (#11) en de statusbepaling (#23) ontbreken,
+betekent exitcode 0 alleen "uitgevoerd"; de samenvatting meldt dan uitdrukkelijk dat de
+run niet als gevalideerde bootstrap geldt.
 
 ## Modulecontract (eigenaar #7)
 
@@ -94,6 +114,28 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - Een nog niet geïntegreerde module mag in de keten staan met een `apply` en `validate`
   die `not_implemented` registreren en niet-nul teruggeven; de volledige run faalt dan.
 
+Verfijning door #7 (geïmplementeerd in `bootstrap.sh`):
+
+- De keten is een array `CHAIN` met per regel `ID TYPE EIGENAAR MODI`. `TYPE` is `module`
+  (contract hierboven) of `gepland`: een fase van een eigenaar-issue die nog niet is
+  geïntegreerd. Een geplande fase voert niets uit, staat in het bevestigingsoverzicht en
+  krijgt de status `not_implemented`; een volledige run met een geplande fase geldt nooit
+  als gevalideerd. Of een geplande fase de run nu al moet laten falen, is **(M5)**; voor
+  nu faalt ze niet, zodat de bestaande bootstrap bruikbaar blijft. Het eigenaar-issue
+  vervangt `gepland` door `module` bij de integratie en levert dan een module die bij
+  een mislukking niet-nul teruggeeft.
+- `MODI`: `full` (standaard), `audit` (`--audit-only`) en `altijd` (afrondingshook die ook
+  na `--module` draait, nu alleen `reboot`).
+- Volgorde per uitvoering: `validate` van de (transitief) vereiste modules (alleen bij
+  `--module`), `preflight` van alle geselecteerde modules, `plan` en één bevestiging, en
+  daarna per module `apply` direct gevolgd door `validate`. Alleen als er `plan`-regels
+  zijn, is een bevestiging nodig (`--module preflight` is dus alleen-lezen en vraagt
+  niets).
+- De orchestrator roept de functies aan buiten een conditionele context, met
+  `set -euo pipefail` en `inherit_errexit`: iedere mislukte opdracht in een module stopt
+  de run. In de preflight wordt dat exitcode 3, tijdens de uitvoering exitcode 1. Een
+  verwachte fout vangt een module zelf expliciet af (bijv. `cmd || rc=$?`).
+
 ## Locking en coördinatie (eigenaar #7)
 
 - `lib/lock.sh`: `lock_acquire NAAM [WACHTSECONDEN]` en `lock_release NAAM`, op basis van
@@ -106,6 +148,18 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
   proberen `primous` niet-blokkerend en slaan hun ronde over als die bezet is; zij wachten
   nooit op elkaar (geen deadlock).
 - APT zelf wordt gecoördineerd via de dpkg-lock van Ubuntu; Primous voegt daar niets aan toe.
+
+Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
+
+- `lock_acquire` geeft 0 (verkregen), 1 (bezet) of 2 (ongeldige naam, map of symlink;
+  fail closed). Zonder `WACHTSECONDEN` of met 0 is de poging niet-blokkerend; dat is
+  verplicht voor achtergrondtaken. Namen: `[a-z0-9][a-z0-9_-]*`.
+- `lock_holder NAAM` geeft de diagnose-informatie van de houder (`pid=…`, `run_id=…`,
+  `since=…`). De lockmap `/run/primous` heeft modus `0700`.
+- De orchestrator neemt `primous` na de initialisatie en vóór de preflight, ook bij
+  `--module` en `--audit-only`.
+- Een lock-fd wordt geërfd door subprocessen van de houder; een module start geen
+  achtergronddiensten zelf (systemd start diensten buiten deze procesboom).
 
 ## Logging (eigenaar #11)
 
@@ -198,10 +252,10 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 
 - Beleid in Git: `policy/apt-sources.json` (per ondersteunde release de officiële
   Ubuntu-bronnen, Pro-diensten, getolereerde globale sleutel en goedgekeurde
-  deploymentbronnen). Netwerkbestemmingen: `policy/network/apt.json` (TCP 443,
+  deploymentbronnen). Netwerkbestemmingen: `policy/network/apt_sources.json` (TCP 443,
   dynamisch).
-- Module `modules/apt.sh` volgens het modulecontract, plus de read-only functie
-  `mod_apt_check_phase initial|pro|final` als integratiepunt voor #18 (minimale veilige
+- Module `modules/apt_sources.sh` volgens het modulecontract, plus de read-only functie
+  `mod_apt_sources_check_phase initial|pro|final` als integratiepunt voor #18 (minimale veilige
   initialisatie, B5) en de Pro-stap van #7 (door Pro toegevoegde bronnen vóór gebruik).
 - `lib/py/apt_policy.py` (`python3 -I`), alleen lezen. Exitcodes: 0 conform, 1 kritieke
   bevinding of drift, 2 ongeldige invoer of niet-ondersteunde release/architectuur.
@@ -212,7 +266,7 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
   | `plan --arch A [--format json\|nul\|text]` | Correctieplan: `keep`, `write`, `disable`, `remove`, `manual` | `plan`, `apply` |
   | `content --arch A --path P` | Gewenste inhoud voor een `write`/`disable`-actie | `apply` |
   | `check-file --arch A --target P BESTAND` | Validatiecommando voor `atomic_write` (#10) | `apply` |
-  | `drift --arch A` | Driftinterface: `{"module": "apt", "drift": bool, "findings": [...]}` | #12 |
+  | `drift --arch A` | Driftinterface: `{"module": "apt_sources", "drift": bool, "findings": [...]}` | #12 |
   | `managed-paths --arch A` | NUL-gescheiden paden die `apply` zou wijzigen | #10 (registratie) |
   | `endpoints` | Toegestane pakketbron- en Canonical-bestemmingen | #9 |
   | `check-endpoint HOST [ADRES...]` | Dynamische endpointvalidatie: host uit beleid, alleen globale unicastadressen | #9 |
@@ -237,7 +291,7 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
   automatische correctie (actie `manual`, kritiek) voor onveilige APT-opties,
   ongeldige door Pro beheerde bestanden en niet te parsen bestanden. Goedgekeurde
   deploymentbronnen worden nooit gewijzigd.
-- Rapport (#11): iedere bevinding wordt een controle van module `apt` met het
+- Rapport (#11): iedere bevinding wordt een controle van module `apt_sources` met het
   bevinding-ID als controle-ID (`-` vervangen door `_`, bijv. `insecure_transport`); bij
   een conform systeem de kritieke controle `package_trust`.
 - Deploymentbronnen: alleen via `deployment_sources` in het beleid, met HTTPS-URI's, een
@@ -252,6 +306,11 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
   `atomic_write` (#10); `validate` meldt `not_implemented` zonder `lib/py/report.py`
   (#11). Aanname **(A)**: `atomic_write` geeft het tijdelijke bestand als laatste
   argument aan het validatiecommando.
+- Keten: `apt_sources` staat als `module` in `CHAIN` van `bootstrap.sh`. Zolang #10
+  ontbreekt, faalt een volledige run daardoor bij deze stap (fail closed, volgens het
+  modulecontract hierboven) in plaats van `not_implemented` te melden en door te gaan
+  zoals een `gepland`-fase. Hoe dit zich verhoudt tot **(M5)** is een besluit voor de
+  maintainer **(M-APT14)**.
 
 ## Validatie en eindstatus (eigenaar #23; herstart #24)
 
@@ -270,6 +329,12 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - Secretbestanden: eigenaar root, modus `0600` of `0400`, geen symlink, geen map; anders
   weigeren. Na gebruik variabelen wissen (`unset`).
 - Iedere ingelezen secret wordt geregistreerd bij de logredactie (`log_secret_register`).
+- Controle van secretbestanden: `core_secret_file_check PAD` (`lib/core.sh`); in de
+  testcontext is de vereiste eigenaar de uitvoerende gebruiker.
+- Pro-token (#7): uit `--pro-token-file` of verborgen interactieve invoer; alleen de tekens
+  `A–Z a–z 0–9 _ -`; via een tijdelijk bestand (0600) in `/run/primous` naar
+  `pro attach --attach-config`, dat na gebruik altijd wordt verwijderd. Tot #11 er is,
+  gaat het token nooit naar een log; registratie bij de logredactie volgt met #11.
 
 ## Ondersteunde Ubuntu-versies (eigenaar #7, B1)
 
@@ -284,6 +349,23 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 
 - `bootstrap.sh` (preflight), #25 en #13 lezen alleen dit bestand. `candidates` gelden
   nooit als ondersteund.
+- Lezer: `python3 -I lib/py/policy.py ubuntu-list policy/ubuntu-support.json [supported|candidates|excluded]`
+  (één versie per regel) en `ubuntu-status BESTAND VERSIE` (`supported`, `candidate`,
+  `excluded<TAB><reden>` of `unknown`). Strikt: geen dubbele of onbekende sleutels, geen
+  `NaN`/`Infinity`, alleen LTS-versies `JJ.04`, geen versie in twee lijsten; exitcode 1 bij
+  een ongeldig bestand.
+- Toelatingsproces voor een nieuwe versie: zie
+  [ARCHITECTURE.md](ARCHITECTURE.md#ondersteunde-ubuntu-versies).
+
+## Preflight-grenswaarden (eigenaar #7)
+
+- `policy/preflight.json`: `min_free_mib` per pad (voorlopig: `/` 2048, `/var` 4096,
+  `/boot` 300) en `"provisional": true`. Lezer: `policy.py disk-limits BESTAND`
+  (`<pad><TAB><MiB>`). Onderbouwing in
+  [ARCHITECTURE.md](ARCHITECTURE.md#preflight-grenswaarden).
+- Zodra #14 de configuratie levert, kan deze waarde naar `limits` in
+  `policy/defaults.json` verhuizen **(M7)**; tot dan is `policy/preflight.json` de enige
+  bron.
 
 ## VM-testinterface (eigenaar #25)
 
@@ -303,7 +385,20 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 
 - **(M1)** Exitcode bij een afgewezen bevestiging: 0 behouden of een eigen code invoeren.
 - **(M2)** Veilige behandeling van dynamische (CDN-)bestemmingen in een default-deny-firewall.
-- **(M3)** Mappenstructuur `lib/`, `modules/` en `policy/` zoals hierboven.
+- **(M3)** Mappenstructuur `lib/`, `modules/` en `policy/` zoals hierboven (door #7 zo
+  ingevoerd).
+- **(M4)** `--skip-cis` is nu een verouderde alias van `--module packages`; wanneer de optie
+  definitief verdwijnt (breaking change), in afstemming met #25.
+- **(M5)** Geplande fasen in de keten (o.a. `netprep` van #18) melden nu `not_implemented`
+  zonder de volledige run te laten falen. Alternatief: de volledige run faalt tot alle
+  fasen zijn geïntegreerd (dan is de bootstrap tot die tijd onbruikbaar).
+- **(M6)** `--audit-only` voert nu Pro-koppeling, apt-updates en USG-installatie uit (zoals
+  voorheen). Alternatief: een diagnose zonder updates.
+- **(M7)** De voorlopige schijfruimtegrenzen (waarden en plaats; zie
+  [Preflight-grenswaarden](#preflight-grenswaarden-eigenaar-7)).
+- **(M8)** Een `--pro-token-file` moet eigendom zijn van root (contract Secrets); een
+  tokenbestand van de gewone gebruiker wordt nu geweigerd.
+- **(M9)** Exitcode 2 als een bevestiging nodig is zonder terminal en zonder `--yes`.
 
 Pakketvertrouwen (#21); de huidige implementatie volgt steeds de voorzichtigste keuze:
 
@@ -317,7 +412,7 @@ Pakketvertrouwen (#21); de huidige implementatie volgt steeds de voorzichtigste 
   `ubuntu-keyring-2012-cdimage.gpg` installeert, is nog te testen op een VM (#25); tot
   dan geldt die als kritiek (fail closed).
 - **(M-APT6)** Snap en Livepatch: nu buiten scope, geen bestemmingen in
-  `policy/network/apt.json`. Restrisico: snaps krijgen dan geen updates via de store.
+  `policy/network/apt_sources.json`. Restrisico: snaps krijgen dan geen updates via de store.
 - **(M-APT8)** 26.04 zonder USG-bron: nu staat 26.04 niet in het pakketbronbeleid; de
   module weigert in preflight (exitcode 2 van `apt_policy.py`), in lijn met B1.
 - **(M-APT9)** Lokale goedkeuring van deploymentbronnen in `/etc/primous/bootstrap.json`
@@ -330,5 +425,9 @@ Pakketvertrouwen (#21); de huidige implementatie volgt steeds de voorzichtigste 
   Nu: kritiek, alleen handmatig.
 - **(M-APT13)** Pro-diensten buiten `esm-infra`, `esm-apps` en `usg` (bijv. `fips`,
   `cis`). Nu: niet goedgekeurd (kritiek).
-- **(M-APT-REQ)** Module-ID's voor `mod_apt_requires` (Pro/USG #7/#8, NTS #18). Nu leeg;
-  de orchestrator bepaalt de volgorde.
+- **(M-APT-REQ)** Module-ID's voor `mod_apt_sources_requires` (Pro/USG #7/#8, NTS #18).
+  Nu leeg; de orchestrator bepaalt de volgorde.
+- **(M-APT14)** `apt_sources` als `module` in de keten vóór de integratie van #10. Nu: fail
+  closed, de volledige run faalt bij deze stap (de bestaande volledige-runtests van #7
+  slagen dan niet). Alternatieven: `gepland` houden tot #10 er is, of een aparte
+  `not_implemented`-terugmelding in de orchestrator (wijziging van #7, besluit M5).

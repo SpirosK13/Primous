@@ -11,11 +11,27 @@ uitbreidingen. Lokale commando's staan in
 | Laag | Check | Wat |
 | --- | --- | --- |
 | Statisch | `shellcheck`, `shfmt` | ShellCheck en opmaak volgens `.editorconfig` voor scripts, tests en mocks |
-| Unittests | `bats` | `tests/*.bats`; nep-commando's uit `tests/mocks/`, er wordt nooit echt apt, pro, usg of sudo aangeroepen |
-| Integratie | `integration` | Op een Ubuntu 24.04-runner van GitHub Actions: firewallregels laden in een aparte netwerk-namespace en toetsen met `tests/check-nft-cis.sh`, `--help`/`--version` zonder root, tweemaal `bootstrap.sh --skip-cis`, en een negatieve test zonder terminal en zonder Pro |
+| Unittests | `bats` | `tests/*.bats`; nep-commando's uit `tests/mocks/` en alle systeempaden in een testmap (`PRIMOUS_TEST_ROOT`), er wordt nooit echt apt, dpkg, pro, usg, nft of sudo aangeroepen |
+| Integratie | `integration` | Op een Ubuntu 24.04-runner van GitHub Actions: firewallregels laden in een aparte netwerk-namespace en toetsen met `tests/check-nft-cis.sh`, `--help`/`--version`/`--list-modules` zonder root, `--module preflight`, tweemaal `--module packages --yes` (volledige apt-route), en een negatieve test zonder terminal en zonder Pro (exitcode 3) |
 | PR-titel | `commitlint` | Titel volgens Conventional Commits |
 | Documentatie | `docs` | Zie [Documentatiecontroles](#documentatiecontroles) |
 | Versiebeleid | `release-policy` | Zie [Versie- en releasecontroles](#versie--en-releasecontroles) |
+
+### Unittests van de bootstrap
+
+- `tests/bootstrap.bats`: de orchestrator en de modules. Getest worden onder meer de
+  ondersteunde (22.04, 24.04), uitgesloten (20.04), kandidaat- (26.04) en onbekende
+  versies, steeds vóór iedere wijziging geweigerd (aanroepen én inhoud van de testmap
+  ongewijzigd); ontbrekende Pro of USG; schijfruimte en pakketstatus; afwijzing van de
+  bevestiging zonder wijzigingen; `--yes`; de volgorde van de keten en de volledige
+  apt-route; `--module` met vereisten; `--audit-only`; foutpaden met exitcode 1; het
+  Pro-token nooit in argumenten, de omgeving van subprocessen of de uitvoer; de lock
+  (tweede uitvoering geweigerd met exitcode 4, geen verouderde lock); de afscherming van
+  de testhaken; het modulecontract.
+- `tests/policy.bats`: de lezer van het centrale beleid (`lib/py/policy.py`), ook met
+  ongeldige invoer (dubbele of onbekende sleutels, `NaN`, niet-LTS-versies, symlinks).
+- Iedere test maakt een eigen testmap met het markeringsbestand `.primous-test-root` en
+  zet `PRIMOUS_TEST_ROOT`; zie [ARCHITECTURE.md](ARCHITECTURE.md#testhaken).
 
 ### Documentatiecontroles
 
@@ -100,7 +116,8 @@ Vóór iedere release past de workflow *Release* de gate toe
 - de vorige release-tag (basis voor de gewijzigde bestanden) wordt gekozen zoals
   semantic-release dat doet: de hoogste `vMAJOR.MINOR.PATCH` in de historie van de
   commit, zonder prerelease- of afwijkende tags (`check_release_gate.py last-tag`);
-- wijzigt de release `bootstrap.sh` of `files/`, dan is ook een geslaagde
+- wijzigt de release runtimecode (`bootstrap.sh`, `lib/`, `modules/`, `policy/` of
+  `files/`), dan is ook een geslaagde
   `cis (fix)` vereist: de handmatige CIS-integratietest hieronder in modus `fix` op die
   commit.
 - met `--historical` toetst de gate een al getagde commit met dezelfde eisen maar zonder
@@ -131,12 +148,12 @@ artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait
 > **Voorbereidende branch.** Deze tests staan op `feat/issue-21-apt`, nog niet op
 > `main`.
 
-`tests/apt.bats` (check `bats`) test `modules/apt.sh` volgens het modulecontract:
+`tests/apt_sources.bats` (check `bats`) test `modules/apt_sources.sh` volgens het modulecontract:
 `source` zonder bijwerkingen, preflight (release, architectuur, vergrendelde
 configuratie), het correctieplan, `apply` zonder herstelinterface (`not_implemented`,
 niets gewijzigd) en met een testdubbel van #10 (back-ups, correctie, herhaalde run
 zonder wijzigingen), en `validate` met en zonder rapportinterface van #11.
-`tests/py/test_apt_policy.py` (aangeroepen vanuit `tests/apt.bats`) test
+`tests/py/test_apt_policy.py` (aangeroepen vanuit `tests/apt_sources.bats`) test
 `lib/py/apt_policy.py` positief en negatief: HTTP, onveilige bronopties
 (`trusted=yes`, `allow-insecure`, `check-valid-until=no`), ontbrekende of ingesloten
 `Signed-By`, verkeerde of onveilige sleutelbestanden, PPA's en niet-goedgekeurde hosts,
