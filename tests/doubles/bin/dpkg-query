@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Testdubbel voor dpkg-query -W -f='${Status}' PAKKET (moduletests #22).
+# MOCK_DPKG_STATUS bepaalt de status; leeg betekent: pakket onbekend.
+set -euo pipefail
+status="${MOCK_DPKG_STATUS-install ok installed}"
+if [[ -z "$status" ]]; then
+    printf 'dpkg-query: no packages found matching %s\n' "${!#}" >&2
+    exit 1
+fi
+printf '%s' "$status"

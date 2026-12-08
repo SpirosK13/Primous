@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Testdubbel voor systemctl (moduletests #22): is-enabled en daemon-reload.
+# MOCK_TIMER_STATE bepaalt de uitvoer van is-enabled (standaard: enabled);
+# iedere aanroep komt in MOCK_SYSTEMCTL_LOG.
+set -euo pipefail
+printf '%s\n' "$*" >>"${MOCK_SYSTEMCTL_LOG:-/dev/null}"
+case "${1:-}" in
+    is-enabled)
+        state="${MOCK_TIMER_STATE:-enabled}"
+        printf '%s\n' "$state"
+        [[ "$state" == enabled ]]
+        ;;
+    daemon-reload) ;;
+    *)
+        printf 'systemctl-testdubbel: niet ondersteund: %s\n' "$*" >&2
+        exit 1
+        ;;
+esac
