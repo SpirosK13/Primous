@@ -81,9 +81,9 @@ teardown() {
     run_bootstrap --module bestaat_niet
     [ "$status" -eq 2 ]
     [[ "$output" == *"Onbekende module 'bestaat_niet'"* ]]
-    run_bootstrap --module netprep
+    run_bootstrap --module locale
     [ "$status" -eq 2 ]
-    [[ "$output" == *"nog niet geïmplementeerd (gepland in #18)"* ]]
+    [[ "$output" == *"nog niet geïmplementeerd (gepland in #15)"* ]]
     [ ! -s "$MOCK_LOG" ]
 }
 

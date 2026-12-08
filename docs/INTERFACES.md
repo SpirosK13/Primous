@@ -224,6 +224,38 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 - Grenswaarden en timeouts staan onder `limits` en `timeouts`; de waarden komen van de
   eigenaar-issues (#7, #17, #18, #23).
 
+## NTS en veilige initialisatie (eigenaar #18)
+
+> **Status:** voorbereid op de branch van [#18](https://github.com/SpirosK13/Primous/issues/18);
+> niet beschikbaar op `main`. Ontwerp en beslispunten: [NTS.md](NTS.md).
+
+- **Verfijning (B5):** de fase "minimale veilige netwerkvoorbereiding" is de module
+  `netprep` (`modules/netprep.sh`, eigenaar #18; het keten-ID `netprep` volgt de keten van
+  #7). `mod_netprep_apply` roept `secure_init_run` in `lib/secure_init.sh` aan (vereist
+  `lib/nts.sh`). De initiële modi van #17 en #21 worden als **bibliotheekfuncties**
+  gebruikt, niet via hun modules; zo roepen modules elkaar niet aan, terwijl #18 eigenaar
+  blijft van de volgorde. `secure_init_run` geeft 0 alleen na vastgestelde
+  NTS-synchronisatie en hervalidatie; anders 1 (kritiek, de run stopt).
+- Module `nts` (`modules/nts.sh`) is de definitieve NTS-configuratie na de CIS-baseline.
+- In `CHAIN` van `bootstrap.sh` zijn `netprep` en `nts` van type `module`. Zolang de
+  interfaces van #10, #14, #17 en #21 ontbreken, falen ze gesloten (`not_implemented`,
+  niet-nul); een volledige run stopt dan bij `netprep`, vóór Pro en updates.
+- Initiële interfaces die `secure_init_run` gebruikt:
+
+  | Functie | Eigenaar | Contract |
+  | --- | --- | --- |
+  | `dns_initial_apply`, `dns_initial_validate` | #17 | Initiële DNS-modus en validatie (zie de sectie DNS op de branch van #17) |
+  | `apt_initial_apply`, `apt_initial_validate` | #21 | **Voorstel:** initieel pakketvertrouwen (HTTPS, `Signed-By`, `Check-Date` aan) en validatie; niet-nul bij iedere fout |
+  | `apt_trusted_install PAKKET...` | #21 | **Voorstel:** installatie uitsluitend via de vertrouwde route |
+
+  Ontbreekt een functie, dan meldt `secure_init_run` `not_implemented` en stopt.
+- `lib/nts.sh`: `nts_clock_plausible`, `nts_manual_clock_correction` (alleen interactief,
+  nooit bij `--yes`), `nts_chrony_apply`, `nts_wait_sync`, `nts_validate`.
+- Klokvertrouwen: alleen #18 roept `report.py clock` aan (`manual` na handmatige
+  correctie, `nts` na vastgestelde synchronisatie). Andere modules (bijv. #15 voor de RTC)
+  lezen het klokvertrouwen uit het rapport en schrijven nooit onbevestigde tijd naar de
+  RTC.
+
 ## Netwerkbestemmingen en firewall-allowlist (eigenaar allowlist: #9)
 
 - Iedere module die uitgaand verkeer nodig heeft, levert `policy/network/<module>.json`:
@@ -322,7 +354,7 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   ingevoerd).
 - **(M4)** `--skip-cis` is nu een verouderde alias van `--module packages`; wanneer de optie
   definitief verdwijnt (breaking change), in afstemming met #25.
-- **(M5)** Geplande fasen in de keten (o.a. `netprep` van #18) melden nu `not_implemented`
+- **(M5)** Geplande fasen in de keten (o.a. `config` van #14) melden nu `not_implemented`
   zonder de volledige run te laten falen. Alternatief: de volledige run faalt tot alle
   fasen zijn geïntegreerd (dan is de bootstrap tot die tijd onbruikbaar).
 - **(M6)** `--audit-only` voert nu Pro-koppeling, apt-updates en USG-installatie uit (zoals
