@@ -154,7 +154,7 @@ install_managed() {
     rm -f "$PRIMOUS_ROOT/policy/apt-sources.json"
     run_mod mod_updates_validate
     [ "$status" -eq 1 ]
-    grep -q -e $'--id\tapt-policy-missing\t--severity\tcritical\t--fail' "$REPORT_LOG"
+    grep -q -e $'--id\tapt_policy_missing\t--severity\tcritical\t--fail' "$REPORT_LOG"
 }
 
 @test "validate slaagt op een conform systeem" {
@@ -163,7 +163,7 @@ install_managed() {
     with_report
     run_mod mod_updates_validate
     [ "$status" -eq 0 ]
-    grep -q $'^check\t--module\tupdates\t--id\tsecurity-updates\t--severity\tcritical\t--ok' "$REPORT_LOG"
+    grep -q $'^check\t--module\tupdates\t--id\tsecurity_updates\t--severity\tcritical\t--ok' "$REPORT_LOG"
 }
 
 @test "validate weigert de Ubuntu-standaardorigins, uitgeschakelde timers en ontbrekend pakket" {
@@ -172,16 +172,16 @@ install_managed() {
     with_report
     MOCK_APT_CONFIG_DUMP="$REPO/tests/fixtures/updates/dump-ubuntu-default.txt" run_mod mod_updates_validate
     [ "$status" -eq 1 ]
-    grep -q -e $'--id\torigin-not-allowed' "$REPORT_LOG"
+    grep -q -e $'--id\torigin_not_allowed' "$REPORT_LOG"
     : >"$REPORT_LOG"
     MOCK_TIMER_STATE=disabled run_mod mod_updates_validate
     [ "$status" -eq 1 ]
-    grep -q -e $'--id\ttimer-disabled' "$REPORT_LOG"
+    grep -q -e $'--id\ttimer_disabled' "$REPORT_LOG"
     : >"$REPORT_LOG"
     MOCK_DPKG_STATUS="" run_mod mod_updates_validate
     [ "$status" -eq 1 ]
-    grep -q -e $'--id\tpackage-missing' "$REPORT_LOG"
-    run grep -c 'security-updates' "$REPORT_LOG"
+    grep -q -e $'--id\tpackage_missing' "$REPORT_LOG"
+    run grep -c 'security_updates' "$REPORT_LOG"
     [ "$output" = 0 ]
 }
 

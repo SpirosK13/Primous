@@ -236,6 +236,9 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
   `audit [--dump BESTAND|-] [--apt-policy PAD]`, `drift` (driftinterface voor #12, zelfde
   vorm als bij #21) en `policy-check [--network PAD]`. Exitcodes: 0 conform, 1 kritieke
   bevinding of drift, 2 ongeldige invoer of niet-ondersteunde release.
+- Rapport (#11): iedere bevinding wordt een controle van module `updates` met het
+  bevinding-ID als controle-ID (`-` vervangen door `_`, bijv. `origin_not_allowed`); bij
+  een conform systeem de kritieke controle `security_updates`.
 - Registratie bij #10: `managed-paths` geeft de vier beheerde bestanden; `apply`
   registreert ieder bestand vóór het schrijven met `backup_register updates PAD`.
 - Configuratie (#14, [PR #31](https://github.com/SpirosK13/Primous/pull/31)):

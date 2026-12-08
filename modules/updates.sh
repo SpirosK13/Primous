@@ -81,7 +81,8 @@ mod_updates__check() {
     local id="$1" severity="$2" result="$3" detail="$4"
     local report="${PRIMOUS_ROOT:-}/lib/py/report.py"
     [[ -f "$report" ]] || return 3
-    python3 -I "$report" check --module updates --id "$id" --severity "$severity" "--$result" "$detail"
+    # report.py (#11) accepteert alleen [a-z0-9_] als controle-ID.
+    python3 -I "$report" check --module updates --id "${id//-/_}" --severity "$severity" "--$result" -- "$detail"
 }
 
 mod_updates__package_installed() {
