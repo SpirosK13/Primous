@@ -10,16 +10,16 @@ name: Release
 #   geslaagd zijn, inclusief een echte CIS-integratietest bij hardeningwijzigingen.
 # - De job "release" draait semantic-release op exact die commit: tag, GitHub
 #   Release en distributiearchief (met VERSION). Er wordt niets naar main
-#   geschreven en uitsluitend GITHUB_TOKEN gebruikt; alleen deze job heeft
-#   contents: write.
+#   geschreven en uitsluitend GITHUB_TOKEN gebruikt; alleen deze job en de
+#   herstel-job hebben contents: write.
 # - Tags die met GITHUB_TOKEN worden gemaakt starten geen nieuwe workflows; het
 #   archief wordt daarom in dezelfde job gebouwd en geüpload.
-# - Is een vorige release half gelukt (tag wel, release of archief niet), dan maakt
-#   release/recover.mjs die eerst compleet, zonder de tag aan te raken, en alleen
-#   met bewijs (fail closed): de tag moet door deze job zijn gemaakt (jobnaam
-#   "release (SHA)" met stap "semantic-release (publiceren)"; niet hernoemen
-#   zonder release/recover.mjs aan te passen), de versie moet uit het beleid
-#   volgen en de releasegate moet op de getagde commit slagen.
+# - Vóór iedere publicatie controleert release/recover.mjs de vorige release. Is
+#   die half gelukt (tag wel, release of archief niet) of wijkt een asset af van
+#   het herbouwde archief, dan wordt verdere publicatie geblokkeerd met een
+#   rapport. Herstel gebeurt alleen na expliciete toestemming van de maintainer:
+#   handmatig starten met herstel_tag en herstel_sha (job "herstel"), zie
+#   CONTRIBUTING.md. Tags worden nooit aangemaakt, verplaatst of verwijderd.
 # - Restrisico: tussen de laatste kopcontrole (einde van prepare in
 #   release/plugin.mjs) en de tagpush blijven enkele seconden waarin main kan
 #   veranderen. De tag staat dan nog steeds op de door de gate goedgekeurde commit.
@@ -35,6 +35,14 @@ on:
         description: "Dry-run: alleen bepalen wat er gepubliceerd zou worden (geen tag, geen release)"
         type: boolean
         default: true
+      herstel_tag:
+        description: "Alleen voor herstel door de maintainer: tag (vX.Y.Z) van de onvolledige release; leeg = normale release"
+        type: string
+        default: ""
+      herstel_sha:
+        description: "Alleen voor herstel: volledige commit-SHA waarnaar die tag wijst (uit het blokkaderapport)"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -48,6 +56,7 @@ jobs:
     name: gate
     if: >-
       github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_dispatch' || inputs.herstel_tag == '') &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -125,15 +134,14 @@ jobs:
           esac
 
   release:
-    # De SHA in de naam is bewijs voor release/recover.mjs (herkomst van de tag).
-    name: release (${{ needs.gate.outputs.sha }})
+    name: release
     needs: gate
     if: needs.gate.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
-      # Alleen lezen, voor het bewijs bij herstel van een onvolledige release.
+      # Alleen lezen: releasevoorwaarden van de vorige tag voor het blokkaderapport.
       actions: read
       checks: read
       statuses: read
@@ -162,33 +170,84 @@ jobs:
             exit 1
           fi
 
-      - name: Onvolledige vorige release herstellen (tag bestaat, release of assets ontbreken)
+      - name: Vorige release controleren (blokkeert bij een onvolledige release)
         env:
           GITHUB_TOKEN: ${{ github.token }}
           LAST_TAG: ${{ needs.gate.outputs.last_tag }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           if [ -z "$LAST_TAG" ]; then echo "Geen vorige release-tag."; exit 0; fi
           git tag --merged "$LAST_TAG^" > "$RUNNER_TEMP/previous-tags.txt"
           previous="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/previous-tags.txt")"
-          args=(--tag "$LAST_TAG")
+          args=(check --tag "$LAST_TAG")
+          if [ -n "$previous" ]; then args+=(--previous-tag "$previous"); fi
+          set +e
+          node release/recover.mjs "${args[@]}" > "$RUNNER_TEMP/check.txt" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/check.txt"
+          if [ "$rc" -ne 0 ]; then
+            { echo '### Publicatie geblokkeerd'; echo '```text'; cat "$RUNNER_TEMP/check.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Publicatie geblokkeerd::Vorige release $LAST_TAG is onvolledig of wijkt af; zie de samenvatting."
+            exit 1
+          fi
+
+      - name: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}
+          PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          npx --no-install semantic-release "${args[@]}"
+
+  # Herstel van een onvolledige release, uitsluitend op expliciete toestemming van de
+  # maintainer: handmatig gestart op main door de eigenaar van de repository, gebonden
+  # aan tag én SHA. Standaard een dry-run. Publiceert nooit een nieuwe versie.
+  herstel:
+    name: herstel
+    if: github.event_name == 'workflow_dispatch' && inputs.herstel_tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      statuses: read
+    steps:
+      - name: Toestemming controleren (maintainer, main, tag en SHA)
+        env:
+          TAG: ${{ inputs.herstel_tag }}
+          SHA: ${{ inputs.herstel_sha }}
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::Herstel alleen vanaf main."; exit 1; fi
+          if [ "$ACTOR" != "$OWNER" ]; then echo "::error::Herstel alleen door de maintainer ($OWNER)."; exit 1; fi
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::Ongeldige tag."; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Geef de volledige commit-SHA van de tag op."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Onvolledige release herstellen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.herstel_tag }}
+          SHA: ${{ inputs.herstel_sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git tag --merged "$TAG^" > "$RUNNER_TEMP/previous-tags.txt"
+          previous="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/previous-tags.txt")"
+          args=(recover --tag "$TAG" --sha "$SHA")
           if [ -n "$previous" ]; then args+=(--previous-tag "$previous"); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           node release/recover.mjs "${args[@]}"
-
-      - name: semantic-release (dry-run)
-        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}
-          PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}
-        run: npx --no-install semantic-release --dry-run
-
-      # Alleen deze stap maakt tags; de naam is bewijs voor release/recover.mjs.
-      - name: semantic-release (publiceren)
-        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}
-          PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}
-        run: npx --no-install semantic-release

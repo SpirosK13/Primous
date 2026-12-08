@@ -65,8 +65,12 @@ export function decideReleaseType(messages, lastVersion, policy) {
 }
 
 export function loadPolicy(cwd) {
-  const file = path.join(cwd, "release", "policy.json");
-  const policy = JSON.parse(readFileSync(file, "utf8"));
+  return parsePolicy(readFileSync(path.join(cwd, "release", "policy.json"), "utf8"));
+}
+
+// Leest en controleert de inhoud van release/policy.json (ook uit een getagde commit).
+export function parsePolicy(text) {
+  const policy = JSON.parse(text);
   if (typeof policy.allow_1_0_0 !== "boolean") {
     throw new Error("release/policy.json: 'allow_1_0_0' moet true of false zijn.");
   }

@@ -1,35 +1,37 @@
-// Herstel van een onvolledige release (issue #4, reviews R5, R11, R12 en R13).
+// Controle en herstel van een onvolledige release (issue #4, reviews R5 en R11–R15).
 //
 // Situatie: semantic-release heeft de tag vX.Y.Z al gepusht, maar het maken van
 // de GitHub Release of het uploaden van het distributiearchief is mislukt. Een
 // volgende run van semantic-release ziet de tag als bestaande release en maakt
-// niets opnieuw. Deze procedure maakt de release voor die bestaande tag compleet:
+// niets opnieuw.
 //
-// - de tag wordt nooit aangemaakt, verplaatst of verwijderd;
+// check (automatisch, job release, vóór semantic-release; schrijft nooit):
 // - handmatige releases van vóór de automatisering (t/m "manual_releases_until"
-//   in release/policy.json, nu 0.1.0) zijn nooit onvolledig en worden overgeslagen;
-// - een onvolledige release wordt alleen hersteld met bewijs (fail closed), en
-//   dat bewijs wordt ook in een dry-run gecontroleerd:
-//   1. de versie volgt volgens het versiebeleid uit de commits sinds de vorige tag;
-//   2. een geautoriseerde uitvoering van de releaseworkflow (release.yml op main,
-//      in deze repository) heeft voor precies de getagde commit de publicatiestap
-//      uitgevoerd: job "release (SHA)" met stap "semantic-release (publiceren)".
-//      Die job draait alleen nadat de releasegate de commit heeft goedgekeurd;
-//   3. de releasegate slaagt opnieuw op de getagde commit (historische toets met
-//      de gateconfiguratie uit die commit en de wijzigingen sinds de vorige tag);
-// - een asset met een verwachte naam die niet volledig is geüpload (status anders
-//   dan "uploaded") of dubbel voorkomt, stopt de procedure: niets wordt
-//   automatisch verwijderd of overschreven (zie CONTRIBUTING.md);
-// - het archief wordt reproduceerbaar opnieuw gebouwd uit precies de getagde
-//   commit; een al aanwezige asset moet byte voor byte gelijk zijn;
-// - ontbreekt de release, dan wordt hij als concept aangemaakt, worden de assets
-//   geüpload en wordt hij daarna gepubliceerd;
-// - herhaalbaar: een complete release wordt niet aangeraakt.
+//   in release/policy.json, nu 0.1.0) worden overgeslagen;
+// - een complete release wordt gecontroleerd op inhoud: beide assets moeten byte
+//   voor byte gelijk zijn aan het reproduceerbaar herbouwde archief van de tag;
+// - is de vorige release onvolledig, afwijkend of heeft hij onvolledige of dubbele
+//   assets, dan wordt verdere publicatie geblokkeerd (exitcode 1) met een rapport:
+//   tag, commit, ontbrekende assets en de beschikbare validatieresultaten.
 //
-// Gebruik (workflow Release, job release, vóór semantic-release):
-//   node release/recover.mjs --tag vX.Y.Z --previous-tag vA.B.C [--dry-run]
-// Vereist GITHUB_TOKEN (contents: write; actions, checks, statuses: read) en
-// GITHUB_REPOSITORY.
+// recover (alleen na expliciete toestemming van de maintainer, workflow Release
+// handmatig met herstel_tag en herstel_sha; zie CONTRIBUTING.md):
+// - de tag moet precies naar de opgegeven SHA wijzen;
+// - de getagde commit moet aan de releasevoorwaarden voldoen: de versie volgt uit
+//   de commits sinds de vorige tag volgens het versiebeleid van de getagde commit,
+//   en de releasegate slaagt op die commit (historische toets);
+// - de tag wordt nooit aangemaakt, verplaatst of verwijderd; een geldige asset wordt
+//   nooit overschreven; onvolledige of dubbele assets stoppen het herstel;
+// - ontbreekt de release, dan wordt hij als concept aangemaakt, worden de assets
+//   geüpload en wordt hij daarna gepubliceerd; herhaalbaar.
+//
+// Volledig automatisch herstel volgt pas als de herkomst van tags betrouwbaar is
+// vast te stellen (review R6/R11).
+//
+// Gebruik:
+//   node release/recover.mjs check --tag vX.Y.Z [--previous-tag vA.B.C]
+//   node release/recover.mjs recover --tag vX.Y.Z --sha SHA [--previous-tag vA.B.C] [--dry-run]
+// Vereist GITHUB_TOKEN en GITHUB_REPOSITORY.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -37,17 +39,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildNotes, decideReleaseType, loadPolicy } from "./plugin.mjs";
+import { buildNotes, decideReleaseType, loadPolicy, parsePolicy } from "./plugin.mjs";
 
 const TAG_RE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
-
-// Herkenning van de publicerende releasejob; moet overeenkomen met release.yml.
-export const RELEASE_WORKFLOW = ".github/workflows/release.yml";
-export const PUBLISH_STEP = "semantic-release (publiceren)";
-export const releaseJobName = (sha) => `release (${sha})`;
-const RELEASE_EVENTS = ["workflow_run", "workflow_dispatch"];
-const RAN = ["success", "failure"];
 
 function parseVersion(version) {
   return String(version).split(".").map((part) => Number.parseInt(part, 10));
@@ -113,14 +108,6 @@ export function githubApi({ token, repository, apiUrl = "https://api.github.com"
         extraHeaders: { "Content-Type": "application/octet-stream" },
       }),
     runsForCommit: (sha) => request("GET", `${base}/actions/runs?head_sha=${sha}&per_page=100`),
-    async jobsForRun(id) {
-      const all = [];
-      for (let page = 1; ; page += 1) {
-        const batch = await request("GET", `${base}/actions/runs/${id}/jobs?filter=all&per_page=100&page=${page}`);
-        all.push(...batch.jobs);
-        if (batch.jobs.length < 100) return all;
-      }
-    },
     checkRuns: (sha) => request("GET", `${base}/commits/${sha}/check-runs?per_page=100`),
     statuses: (sha) => request("GET", `${base}/commits/${sha}/statuses?per_page=100`),
     downloadAsset: (asset) =>
@@ -165,104 +152,80 @@ export function releaseNotes({ cwd, tag, previousTag, repositoryUrl }) {
   return `${notes}\n_Deze release is achteraf compleet gemaakt door de releaseworkflow na een onvolledige publicatie._\n`;
 }
 
-// Bewijs dat de tag door een geautoriseerde release-uitvoering is gemaakt en dat
-// de getagde commit aan de releasevoorwaarden voldeed (review R11). Geeft de
-// gevonden problemen; een lege lijst betekent: bewijs compleet.
-export async function collectEvidence({ api, repository, tag, previousTag, cwd, policy, gate }) {
-  const problems = [];
-  let sha;
+export function tagCommit(cwd, tag) {
   try {
-    sha = git(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", `refs/tags/${tag}^{commit}`);
+    const sha = git(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", `refs/tags/${tag}^{commit}`);
+    return SHA_RE.test(sha) ? sha : null;
   } catch {
-    return [`tag ${tag} bestaat niet lokaal`];
+    return null;
   }
-  if (!SHA_RE.test(sha)) return [`tag ${tag} wijst niet naar een commit`];
+}
 
-  // 1. De versie volgt uit het versiebeleid.
+// Releasevoorwaarden van de getagde commit (reviews R11 en R15). Geeft de gevonden
+// problemen; een lege lijst betekent: de tag voldoet.
+export async function validateTag({ cwd, tag, previousTag, gate }) {
+  const sha = tagCommit(cwd, tag);
+  if (!sha) return [`tag ${tag} bestaat niet of wijst niet naar een commit`];
+  const problems = [];
   if (!previousTag || !TAG_RE.test(previousTag)) {
     problems.push(`geen vorige release-tag voor ${tag}; de versie is niet te controleren`);
   } else {
-    let messages = [];
+    let policy = null;
     try {
-      const log = git(cwd, "log", "--format=%B%x1e", `${previousTag}..refs/tags/${tag}`);
-      messages = log.split("\x1e").map((m) => m.trim()).filter(Boolean);
-    } catch {
-      problems.push(`${previousTag} is geen voorouder van ${tag}`);
+      policy = parsePolicy(git(cwd, "show", `refs/tags/${tag}:release/policy.json`));
+    } catch (error) {
+      problems.push(`versiebeleid van ${tag} niet leesbaar: ${error.message}`);
     }
-    const previous = previousTag.slice(1);
-    const type = decideReleaseType(messages, previous, policy);
-    const expected = type ? nextVersion(previous, type) : null;
-    if (expected !== tag.slice(1)) {
-      problems.push(
-        `versie ${tag.slice(1)} volgt niet uit de commits sinds ${previousTag} (verwacht: ${expected ?? "geen release"})`,
-      );
-    }
-  }
-
-  // 2. Een geautoriseerde release-uitvoering heeft precies deze commit gepubliceerd.
-  const runs = await api.runsForCommit(sha);
-  const list = Array.isArray(runs?.workflow_runs) ? runs.workflow_runs : null;
-  if (!list || (runs.total_count ?? list.length) > list.length) {
-    problems.push(`onvolledige lijst workflow-runs voor ${sha}`);
-  } else {
-    const candidates = list.filter(
-      (run) =>
-        run.path === RELEASE_WORKFLOW &&
-        RELEASE_EVENTS.includes(run.event) &&
-        run.head_branch === "main" &&
-        run.repository?.full_name === repository &&
-        run.head_repository?.full_name === repository,
-    );
-    let found = false;
-    for (const run of candidates) {
-      const jobs = await api.jobsForRun(run.id);
-      found ||= jobs.some(
-        (job) =>
-          job.name === releaseJobName(sha) &&
-          job.head_sha === sha &&
-          RAN.includes(job.conclusion) &&
-          (job.steps ?? []).some((step) => step.name === PUBLISH_STEP && RAN.includes(step.conclusion)),
-      );
-      if (found) break;
-    }
-    if (!found) {
-      problems.push(
-        `geen geautoriseerde release-uitvoering gevonden die ${sha} heeft gepubliceerd ` +
-          `(${RELEASE_WORKFLOW} op main, job '${releaseJobName(sha)}', stap '${PUBLISH_STEP}')`,
-      );
-    }
-    // 3. De releasevoorwaarden golden op de getagde commit.
-    const result = await gate({ sha, tag, previousTag, runs });
-    if (result.code !== 0) {
-      problems.push(`releasegate slaagt niet op ${tag} (${sha}):\n${result.output.trim()}`);
+    if (policy) {
+      let messages = null;
+      try {
+        const log = git(cwd, "log", "--format=%B%x1e", `refs/tags/${previousTag}..refs/tags/${tag}`);
+        messages = log.split("\x1e").map((m) => m.trim()).filter(Boolean);
+      } catch {
+        problems.push(`commits tussen ${previousTag} en ${tag} niet te bepalen`);
+      }
+      if (messages) {
+        const previous = previousTag.slice(1);
+        const type = decideReleaseType(messages, previous, policy);
+        const expected = type ? nextVersion(previous, type) : null;
+        if (expected !== tag.slice(1)) {
+          problems.push(
+            `versie ${tag.slice(1)} volgt niet uit de commits sinds ${previousTag} (verwacht: ${expected ?? "geen release"})`,
+          );
+        }
+      }
     }
   }
+  const result = await gate({ sha, tag, previousTag });
+  if (result.code !== 0) problems.push(`releasegate slaagt niet op ${tag} (${sha}):\n${result.output.trim()}`);
   return problems;
 }
 
-// Historische toets met de releasegate (scripts/check_release_gate.py --historical).
+// Historische toets met de releasegate (scripts/check_release_gate.py --historical),
+// met de gateconfiguratie uit de getagde commit en de wijzigingen sinds de vorige tag.
 export function gateRunner({ api, cwd, repository, script = path.join(cwd, "scripts", "check_release_gate.py") }) {
-  return async ({ sha, tag, previousTag, runs }) => {
+  return async ({ sha, tag, previousTag }) => {
+    let config;
+    try {
+      config = git(cwd, "show", `refs/tags/${tag}:.github/release-gate.json`);
+    } catch {
+      return { code: 1, output: `${tag} bevat geen .github/release-gate.json` };
+    }
+    if (!previousTag) return { code: 1, output: "geen vorige release-tag" };
     const dir = mkdtempSync(path.join(tmpdir(), "primous-gate-"));
     try {
       const file = (name, data) => {
         writeFileSync(path.join(dir, name), typeof data === "string" ? data : JSON.stringify(data));
         return path.join(dir, name);
       };
-      let config;
-      try {
-        config = git(cwd, "show", `refs/tags/${tag}:.github/release-gate.json`);
-      } catch {
-        return { code: 1, output: `${tag} bevat geen .github/release-gate.json` };
-      }
-      const changed = git(cwd, "diff", "--name-only", previousTag, `refs/tags/${tag}`);
+      const changed = git(cwd, "diff", "--name-only", `refs/tags/${previousTag}`, `refs/tags/${tag}`);
       const args = [
         "-I", script, "decide", "--historical",
         "--config", file("gate.json", config),
         "--repository", repository,
         "--sha", sha,
         "--check-runs", file("check-runs.json", await api.checkRuns(sha)),
-        "--workflow-runs", file("runs.json", runs),
+        "--workflow-runs", file("runs.json", await api.runsForCommit(sha)),
         "--statuses", file("statuses.json", await api.statuses(sha)),
         "--changed-files", file("changed.txt", `${changed}\n`),
       ];
@@ -274,68 +237,109 @@ export function gateRunner({ api, cwd, repository, script = path.join(cwd, "scri
   };
 }
 
-export async function recoverRelease({ api, tag, cwd, dryRun = false, logger = console, build, notes, evidence, policy }) {
-  const match = TAG_RE.exec(tag ?? "");
-  if (!match) throw new Error(`ongeldige release-tag '${tag}'`);
+// Toestand van de GitHub Release voor een tag. Schrijft nooit; downloadt alleen
+// om de inhoud van aanwezige assets te vergelijken met het herbouwde archief.
+export async function inspectRelease({ api, tag, cwd, policy, build }) {
+  if (!TAG_RE.test(tag ?? "")) throw new Error(`ongeldige release-tag '${tag}'`);
   const version = tag.slice(1);
-  if (isManualRelease(version, policy ?? loadPolicy(cwd))) {
-    logger.log(`${tag} is een handmatige release van vóór de automatisering; niet herstellen.`);
-    return { state: "manual", missing: [] };
-  }
+  if (isManualRelease(version, policy)) return { state: "manual", missing: [], problems: [] };
   const names = assetNames(version);
 
   const releases = (await api.listReleases()).filter((release) => release.tag_name === tag);
   if (releases.length > 1) {
-    throw new Error(`er zijn ${releases.length} releases voor ${tag}; los dit handmatig op.`);
+    return { state: "conflict", missing: [], problems: [`er zijn ${releases.length} releases voor ${tag}`] };
   }
-  let release = releases[0];
+  const release = releases[0];
   const expected = (release?.assets ?? []).filter((asset) => names.includes(asset.name));
   const conflicts = expected.filter(
     (asset) => asset.state !== "uploaded" || expected.filter((other) => other.name === asset.name).length > 1,
   );
   if (conflicts.length > 0) {
     const list = conflicts.map((asset) => `${asset.name} (id ${asset.id}, status ${asset.state})`).join(", ");
-    throw new Error(
-      `release ${tag} heeft onvolledige of dubbele assets: ${list}. Niets gewijzigd. Verwijder alleen deze ` +
-        `asset(s) handmatig (zie CONTRIBUTING.md, Herstel van een onvolledige release) en start de workflow opnieuw.`,
-    );
+    return { state: "conflict", release, missing: [], problems: [`onvolledige of dubbele assets: ${list}`] };
   }
   const present = new Map(expected.map((asset) => [asset.name, asset]));
   const missing = names.filter((name) => !present.has(name));
 
-  if (release && !release.draft && missing.length === 0) {
-    logger.log(`Release ${tag} is compleet.`);
-    return { state: "complete", missing: [] };
-  }
-
-  const problem = !release ? "geen GitHub Release" : release.draft ? "release is nog een concept" : "assets ontbreken";
-  logger.log(`Onvolledige release ${tag}: ${problem}; ontbrekend: ${missing.join(", ") || "geen"}.`);
-
-  const problems = await evidence();
-  if (problems.length > 0) {
-    throw new Error(
-      `herstel van ${tag} geweigerd, onvoldoende bewijs (fail closed):\n- ${problems.join("\n- ")}\n` +
-        "Niets gewijzigd; onderzoek dit handmatig (zie CONTRIBUTING.md).",
-    );
-  }
-  logger.log(`Bewijs voor ${tag} compleet: versiebeleid, geautoriseerde release-uitvoering en releasegate.`);
-  if (dryRun) return { state: "incomplete", missing, dryRun: true };
-
-  const built = build({ cwd, tag, version });
-  for (const [name, asset] of present) {
-    const existing = Buffer.from(await api.downloadAsset(asset));
-    if (!existing.equals(built.get(name))) {
-      throw new Error(
-        `asset ${name} van ${tag} wijkt af van het herbouwde archief; niets gewijzigd, onderzoek dit handmatig.`,
-      );
+  // Aanwezigheid is geen bewijs van geldige inhoud (review R14).
+  const problems = [];
+  if (present.size > 0) {
+    const built = build({ cwd, tag, version });
+    for (const [name, asset] of present) {
+      if (!Buffer.from(await api.downloadAsset(asset)).equals(built.get(name))) {
+        problems.push(`asset ${name} wijkt af van het herbouwde archief van ${tag}`);
+      }
     }
   }
+  if (problems.length > 0) return { state: "different", release, missing, problems };
+  if (release && !release.draft && missing.length === 0) return { state: "complete", release, missing, problems };
+  const reason = !release ? "geen GitHub Release" : release.draft ? "release is nog een concept" : "assets ontbreken";
+  return { state: "incomplete", release, missing, problems: [reason] };
+}
 
+// Automatische controle vóór iedere release: blokkeert bij een onvolledige of
+// afwijkende vorige release en rapporteert wat er bekend is. Schrijft nooit.
+export async function checkRelease({ api, tag, cwd, policy, build, validate, logger = console }) {
+  const result = await inspectRelease({ api, tag, cwd, policy, build });
+  if (result.state === "manual") {
+    logger.log(`${tag} is een handmatige release van vóór de automatisering; niet gecontroleerd.`);
+    return { blocked: false, ...result };
+  }
+  if (result.state === "complete") {
+    logger.log(`Release ${tag} is compleet; assets gelijk aan het herbouwde archief.`);
+    return { blocked: false, ...result };
+  }
+  const validation = await validate();
+  const lines = [
+    `PUBLICATIE GEBLOKKEERD: vorige release ${tag} is niet in orde (${result.state}).`,
+    `- tag: ${tag}`,
+    `- commit: ${tagCommit(cwd, tag) ?? "onbekend"}`,
+    `- ontbrekende assets: ${result.missing.join(", ") || "geen"}`,
+    ...result.problems.map((problem) => `- probleem: ${problem}`),
+    validation.length === 0
+      ? "- releasevoorwaarden van de getagde commit: voldaan"
+      : `- releasevoorwaarden van de getagde commit: NIET voldaan\n  ${validation.join("\n  ")}`,
+    "Herstel vereist expliciete toestemming van de maintainer (zie CONTRIBUTING.md, Herstel van een onvolledige release).",
+  ];
+  logger.log(lines.join("\n"));
+  return { blocked: true, validation, ...result };
+}
+
+// Herstel na toestemming van de maintainer, gebonden aan tag en SHA.
+export async function recoverRelease({ api, tag, sha, cwd, dryRun = false, logger = console, build, notes, validate, policy }) {
+  if (!TAG_RE.test(tag ?? "")) throw new Error(`ongeldige release-tag '${tag}'`);
+  if (!SHA_RE.test(sha ?? "")) throw new Error("herstel vereist de volledige commit-SHA van de tag");
+  const actual = tagCommit(cwd, tag);
+  if (actual !== sha) {
+    throw new Error(`tag ${tag} wijst naar ${actual ?? "niets"}, niet naar de opgegeven ${sha}; niets gewijzigd.`);
+  }
+  const state = await inspectRelease({ api, tag, cwd, policy, build });
+  if (state.state === "manual") throw new Error(`${tag} is een handmatige release; die wordt nooit hersteld.`);
+  if (state.state === "complete") {
+    logger.log(`Release ${tag} is compleet; niets te doen.`);
+    return { state: "complete", missing: [] };
+  }
+  if (state.state !== "incomplete") {
+    throw new Error(
+      `release ${tag} kan niet automatisch worden hersteld (${state.state}): ${state.problems.join("; ")}. ` +
+        "Niets gewijzigd; verwijder alleen onvolledige of dubbele assets handmatig (zie CONTRIBUTING.md).",
+    );
+  }
+  const problems = await validate();
+  if (problems.length > 0) {
+    throw new Error(`herstel van ${tag} geweigerd, releasevoorwaarden niet voldaan:\n- ${problems.join("\n- ")}\nNiets gewijzigd.`);
+  }
+  logger.log(`Onvolledige release ${tag} (${sha}): ${state.problems.join("; ")}; ontbrekend: ${state.missing.join(", ") || "geen"}.`);
+  if (dryRun) return { state: "incomplete", missing: state.missing, dryRun: true };
+
+  const version = tag.slice(1);
+  const built = build({ cwd, tag, version });
+  let { release } = state;
   if (!release) {
     release = await api.createRelease({ tag_name: tag, name: tag, body: notes(), draft: true });
     logger.log(`Concept-release voor ${tag} aangemaakt.`);
   }
-  for (const name of missing) {
+  for (const name of state.missing) {
     await api.uploadAsset(release, name, built.get(name));
     logger.log(`Asset ${name} geüpload.`);
   }
@@ -343,52 +347,55 @@ export async function recoverRelease({ api, tag, cwd, dryRun = false, logger = c
     await api.updateRelease(release.id, { draft: false });
     logger.log(`Release ${tag} gepubliceerd.`);
   }
-  return { state: "recovered", missing };
+  return { state: "recovered", missing: state.missing };
 }
 
 async function main(argv) {
+  const [command, ...rest] = argv;
+  if (!["check", "recover"].includes(command)) throw new Error("gebruik: recover.mjs check|recover --tag vX.Y.Z ...");
   const args = { dryRun: false };
-  for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === "--tag") args.tag = argv[++i];
-    else if (argv[i] === "--previous-tag") args.previousTag = argv[++i];
-    else if (argv[i] === "--dry-run") args.dryRun = true;
-    else throw new Error(`onbekende optie ${argv[i]}`);
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === "--tag") args.tag = rest[++i];
+    else if (rest[i] === "--sha") args.sha = rest[++i];
+    else if (rest[i] === "--previous-tag") args.previousTag = rest[++i];
+    else if (rest[i] === "--dry-run" && command === "recover") args.dryRun = true;
+    else throw new Error(`onbekende optie ${rest[i]}`);
   }
-  if (!args.tag) {
-    console.log("Geen vorige release-tag; niets te herstellen.");
-    return;
+  if (command === "check" && !args.tag) {
+    console.log("Geen vorige release-tag; niets te controleren.");
+    return 0;
   }
+  if (!TAG_RE.test(args.tag ?? "")) throw new Error(`ongeldige tag '${args.tag}'`);
   if (args.previousTag && !TAG_RE.test(args.previousTag)) throw new Error(`ongeldige vorige tag '${args.previousTag}'`);
   const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repository } = process.env;
   if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "")) throw new Error("GITHUB_TOKEN of GITHUB_REPOSITORY ontbreekt.");
   const cwd = process.cwd();
   const api = githubApi({ token, repository });
-  const policy = loadPolicy(cwd);
-  const result = await recoverRelease({
+  const common = {
     api,
     tag: args.tag,
     cwd,
-    dryRun: args.dryRun,
-    policy,
+    policy: loadPolicy(cwd),
     build: buildAssets,
+    validate: () =>
+      validateTag({ cwd, tag: args.tag, previousTag: args.previousTag, gate: gateRunner({ api, cwd, repository }) }),
+  };
+  if (command === "check") return (await checkRelease(common)).blocked ? 1 : 0;
+  const result = await recoverRelease({
+    ...common,
+    sha: args.sha,
+    dryRun: args.dryRun,
     notes: () =>
       releaseNotes({ cwd, tag: args.tag, previousTag: args.previousTag, repositoryUrl: `https://github.com/${repository}` }),
-    evidence: () =>
-      collectEvidence({
-        api,
-        repository,
-        tag: args.tag,
-        previousTag: args.previousTag,
-        cwd,
-        policy,
-        gate: gateRunner({ api, cwd, repository }),
-      }),
   });
   console.log(`Resultaat: ${result.state}`);
+  return 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).catch((error) => {
+  main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  }, (error) => {
     console.error(`FOUT: ${error.message}`);
     process.exit(1);
   });

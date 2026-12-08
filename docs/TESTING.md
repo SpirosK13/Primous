@@ -73,13 +73,14 @@ archief), de releasegate inclusief herkomstcontrole en de keuze van de vorige re
 
 `release/plugin.test.mjs` test ook de koppeling met de gate (andere vorige release of
 andere commit dan goedgekeurd: geweigerd), de late controle wanneer `main` tussentijds
-verandert, en het herstel van een onvolledige release: geen release, mislukte upload
-na tagcreatie, concept, ontbrekende controlesom, afwijkende asset, achtergebleven
-onvolledige of dubbele asset, dry-run, de migratie vanaf de handmatige release `v0.1.0`
-(nooit herstellen) en het bewijs voor herstel: handmatig aangemaakte tag, release-run
-met onjuiste herkomst, afwijkende SHA, overgeslagen publicatiestap, versie die niet uit
-het beleid volgt en ontbrekende acceptatie op de getagde commit (echte releasegate,
-historische toets) worden allemaal geweigerd.
+verandert, de controle van de vorige release (complete release met juiste inhoud,
+afwijkende asset, onvolledige release met rapport, achtergebleven of dubbele asset, de
+migratie vanaf de handmatige release `v0.1.0`; nooit een schrijfactie) en het herstel
+na toestemming: SHA die niet bij de tag hoort, ontbrekende acceptatie op de getagde
+commit (ook in dry-run), geen release, mislukte upload, ontbrekende controlesom,
+afwijkende asset, onvolledige of dubbele asset en veilige herhaling. De
+releasevoorwaarden van een getagde commit worden getest met het versiebeleid uit die
+commit en met de echte releasegate (historische toets).
 
 ### Releasegate
 

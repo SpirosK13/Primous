@@ -198,43 +198,44 @@ run start de workflow *Release* vanzelf opnieuw. De CIS-integratietest draait al
 
 Mislukt na het pushen van de tag het maken van de GitHub Release of het uploaden van
 het archief, dan ziet semantic-release de tag bij een volgende run als bestaande
-release. Daarom draait de job `release` eerst
-[`release/recover.mjs`](release/recover.mjs) voor de vorige release-tag:
+release en maakt niets opnieuw. Omdat de herkomst van een tag nog niet betrouwbaar is
+vast te stellen (zie [Tagbescherming en `GITHUB_TOKEN`](#tagbescherming-en-github_token)),
+herstelt de workflow zo'n release niet zelf. De werkwijze is:
 
-- handmatige releases van vóór de automatisering (tot en met `manual_releases_until` in
-  [`release/policy.json`](release/policy.json), nu `0.1.0`) zijn nooit onvolledig: tag
-  en release blijven ongewijzigd en worden overgeslagen;
-- een onvolledige release wordt alleen hersteld met bewijs; ontbreekt of klopt iets
-  niet, dan stopt het herstel zonder iets te wijzigen (fail closed), ook in een dry-run:
-  1. de versie volgt volgens het [versiebeleid](#versie-impact) uit de commits sinds de
-     vorige tag;
-  2. een uitvoering van de workflow Release op `main` in deze repository heeft voor
-     precies de getagde commit de publicatiestap uitgevoerd (job `release (SHA)`, stap
-     `semantic-release (publiceren)`). Die job draait alleen na goedkeuring door de
-     releasegate; een handmatig aangemaakte tag heeft dit bewijs niet;
-  3. de releasegate slaagt opnieuw op de getagde commit, met de gateconfiguratie uit die
-     commit en de wijzigingen sinds de vorige tag (historische toets, zonder kopcontrole);
-- een asset met een verwachte naam die niet volledig is geüpload (status anders dan
-  `uploaded`) of dubbel voorkomt, stopt het herstel; er wordt niets automatisch
-  verwijderd of overschreven;
-- ontbreekt de release, dan wordt hij als concept aangemaakt met release notes, worden
-  de assets geüpload en wordt hij gepubliceerd; een concept of ontbrekende assets worden
-  aangevuld;
-- het archief wordt reproduceerbaar opnieuw gebouwd uit precies de getagde commit; een
-  al aanwezige asset moet byte voor byte gelijk zijn, anders stopt het herstel zonder
-  iets te wijzigen;
-- de tag wordt nooit aangemaakt, verplaatst of verwijderd; een complete release wordt
-  niet aangeraakt, dus het herstel is herhaalbaar.
+1. **Automatisch blokkeren.** Vóór iedere publicatie controleert
+   [`release/recover.mjs`](release/recover.mjs) `check` de vorige release-tag. De job
+   `release` faalt en publiceert niets als die release onvolledig is (geen release, nog
+   een concept of ontbrekende assets), als een asset niet volledig is geüpload of dubbel
+   voorkomt, of als een aanwezige asset afwijkt van het reproduceerbaar herbouwde archief
+   van de tag. Het rapport in de samenvatting noemt tag, commit, ontbrekende assets en de
+   releasevoorwaarden van de getagde commit. Handmatige releases van vóór de
+   automatisering (tot en met `manual_releases_until` in
+   [`release/policy.json`](release/policy.json), nu `0.1.0`) worden overgeslagen en nooit
+   aangepast.
+2. **Beoordelen.** Ga na hoe de tag is ontstaan: is hij gemaakt door een run van de
+   workflow Release (zie de Actions-historie) en wijst hij naar de commit uit het
+   rapport? Bij twijfel niet herstellen; wijzig of verwijder beschermde tags niet.
+3. **Herstellen met toestemming van de maintainer.** *Actions → Release → Run workflow*
+   op `main` met `herstel_tag` en `herstel_sha` (de volledige SHA uit het rapport),
+   eerst met dry-run aan en daarna uit. De job `herstel` draait alleen als de eigenaar
+   van de repository de run start, en controleert dat:
+   - de tag precies naar `herstel_sha` wijst;
+   - de versie volgt uit de commits sinds de vorige tag, volgens het versiebeleid in de
+     getagde commit;
+   - de releasegate op de getagde commit slaagt, met de gateconfiguratie uit die commit
+     en de wijzigingen sinds de vorige tag (historische toets, zonder kopcontrole).
 
-Handmatig herstarten: *Actions → Release → Run workflow* op `main`, eerst als dry-run en
-daarna met dry-run uit (zie hieronder). Stopt het herstel:
+   Daarna maakt hij zo nodig een concept-release met release notes, uploadt hij alleen
+   de ontbrekende assets (gebouwd uit de getagde commit) en publiceert hij de release.
+   Hij maakt geen nieuwe versie, raakt de tag niet aan en overschrijft geen geldige
+   asset. Een complete release blijft ongewijzigd, dus herhalen is veilig.
+4. **Onvolledige of dubbele asset.** Het herstel stopt dan zonder iets te wijzigen.
+   Verwijder als maintainer alleen de genoemde asset (naam, id en status staan in de
+   melding) via de release-pagina en start het herstel opnieuw. Een afwijkende, volledig
+   geüploade asset wordt nooit automatisch vervangen: onderzoek die handmatig.
 
-- **onvolledige of dubbele asset**: verwijder als maintainer alleen de genoemde asset(s)
-  (de melding geeft naam, id en status) via de release-pagina en start de workflow
-  opnieuw; laat volledig geüploade assets en de tag staan;
-- **afwijkende asset of onvoldoende bewijs**: onderzoek handmatig hoe de tag of asset is
-  ontstaan; het herstel is dan bewust geblokkeerd, ook voor volgende releases. Wijzig of
-  verwijder beschermde tags niet zelf; leg de situatie voor aan de maintainer.
+Volledig automatisch herstel volgt pas wanneer de herkomst van tags betrouwbaar is vast
+te stellen.
 
 ### Dry-run
 

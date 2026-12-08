@@ -525,14 +525,26 @@ EOF
     grep -qF 'PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}' "$ROOT/.github/workflows/release.yml"
 }
 
-# shellcheck disable=SC2016 # letterlijke workflowtekst met ${{ }}
-@test "release-workflow: jobnaam en publicatiestap zijn het herkomstbewijs voor herstel" {
+# shellcheck disable=SC2016 # letterlijke workflowtekst met $ en ${{ }}
+@test "release-workflow: vorige release wordt gecontroleerd en blokkeert vóór semantic-release" {
+    local wf="$ROOT/.github/workflows/release.yml" check publish
+    check="$(grep -n 'node release/recover.mjs "${args\[@\]}" > "$RUNNER_TEMP/check.txt"' "$wf" | cut -d: -f1)"
+    publish="$(grep -n 'npx --no-install semantic-release "${args\[@\]}"' "$wf" | cut -d: -f1)"
+    [ -n "$check" ] && [ -n "$publish" ] && [ "$check" -lt "$publish" ]
+    grep -qF 'args=(check --tag "$LAST_TAG")' "$wf"
+}
+
+# shellcheck disable=SC2016 # letterlijke workflowtekst met $ en ${{ }}
+@test "release-workflow: herstel alleen handmatig door de maintainer, op main, met tag en SHA" {
     local wf="$ROOT/.github/workflows/release.yml"
-    grep -qF 'name: release (${{ needs.gate.outputs.sha }})' "$wf"
-    [ "$(grep -cF -- '- name: semantic-release (publiceren)' "$wf")" -eq 1 ]
-    [ "$(grep -c 'npx --no-install semantic-release$' "$wf")" -eq 1 ]
-    grep -qF 'export const PUBLISH_STEP = "semantic-release (publiceren)";' "$ROOT/release/recover.mjs"
-    grep -qF 'export const releaseJobName = (sha) => `release (${sha})`;' "$ROOT/release/recover.mjs"
+    grep -qF "if: github.event_name == 'workflow_dispatch' && inputs.herstel_tag != ''" "$wf"
+    grep -qF '(github.event_name != '"'"'workflow_dispatch'"'"' || inputs.herstel_tag == '"'"''"'"')' "$wf"
+    grep -qF 'ACTOR: ${{ github.triggering_actor }}' "$wf"
+    grep -qF 'if [ "$ACTOR" != "$OWNER" ]' "$wf"
+    grep -qF 'if [ "$GITHUB_REF" != "refs/heads/main" ]' "$wf"
+    grep -qF 'args=(recover --tag "$TAG" --sha "$SHA")' "$wf"
+    # alleen de jobs release en herstel mogen schrijven
+    [ "$(grep -c '^      contents: write$' "$wf")" -eq 2 ]
 }
 
 @test "integratie-CIS: alleen op main en via de beschermde environment" {
