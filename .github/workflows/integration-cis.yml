@@ -34,7 +34,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: ubuntu-pro
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Volledige hardening inclusief het opbouwen van de AIDE-database (aide --init)
+    # duurt op een GitHub-runner ruim langer dan een uur (run 48153146111).
+    timeout-minutes: 180
     steps:
       - name: Alleen op main
         run: |
@@ -57,6 +59,21 @@ jobs:
           fi
           umask 077
           printf '%s\n' "$PRO_TOKEN" > "$RUNNER_TEMP/pro-token"
+
+      # De runner is een wegwerpmachine met tientallen GB aan voorgeïnstalleerde
+      # toolchains die Primous niet gebruikt. aide --init (CIS-regel
+      # aide_build_database) scant het hele bestandssysteem; zonder deze mappen
+      # blijft die scan beperkt tot een gewoon Ubuntu-systeem. Het CIS-profiel
+      # zelf blijft volledig (geen tailoring).
+      - name: Runner opruimen (niet-gebruikte toolchains)
+        run: |
+          df -h /
+          sudo rm -rf /opt/hostedtoolcache /opt/ghc /opt/microsoft /opt/google /opt/az \
+            /usr/local/lib/android /usr/local/.ghcup /usr/local/share/boost \
+            /usr/local/share/powershell /usr/local/share/chromium /usr/local/julia* \
+            /usr/share/dotnet /usr/share/swift /usr/lib/jvm
+          sudo docker system prune --all --force --volumes >/dev/null || true
+          df -h /
 
       - name: bootstrap.sh (${{ inputs.mode }})
         env:
@@ -94,5 +111,9 @@ jobs:
       - name: Ubuntu Pro ontkoppelen en token wissen
         if: always()
         run: |
-          sudo pro detach --assume-yes || echo "::warning::Ontkoppelen mislukt; verwijder de machine op ubuntu.com/pro/dashboard."
+          if sudo pro status --format json | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("attached") else 1)'; then
+            sudo pro detach --assume-yes || echo "::warning::Ontkoppelen mislukt; verwijder de machine op ubuntu.com/pro/dashboard."
+          else
+            echo "Machine is niet (meer) aan Ubuntu Pro gekoppeld; ontkoppelen niet nodig."
+          fi
           rm -f "$RUNNER_TEMP/pro-token"
