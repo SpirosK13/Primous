@@ -97,14 +97,22 @@ de updates en:
 
 1. `pro enable usg` (als dat nog niet aan staat)
 2. `apt install usg`
-3. `usg fix cis_level1_workstation`
-4. firewall instellen op standaard weigeren (zie hieronder)
-5. `usg audit cis_level1_workstation`; het rapport staat daarna in `/var/lib/usg/`
+3. `usg fix cis_level1_workstation` (zonder tailoring, bij iedere volledige run)
+4. baseline-audit: `usg audit cis_level1_workstation` direct na de hardening
+5. firewall instellen op standaard weigeren (zie hieronder)
+6. eindaudit: opnieuw `usg audit`, vergeleken per regel met de baseline
 
-Het script leest het nieuwe XML-rapport (XCCDF) en toont hoeveel regels geslaagd en niet
-geslaagd zijn. Slagen niet alle regels, dan volgt een waarschuwing (exitcode 0). Ontbreekt
-het XML-rapport, of is het leeg, afgebroken of zonder uitgevoerde regels, dan is de audit
-niet (volledig) uitgevoerd en stopt het script met een fout.
+Iedere audit schrijft naar een eigen map per uitvoering en fase,
+`/var/lib/primous/cis/<uitvoerings-ID>/<fase>/` (alleen leesbaar voor root). Het script
+gebruikt de exitcode van `usg` niet als uitslag, maar leest zelf het XML-rapport (XCCDF) en
+controleert dat het bij deze uitvoering, het vaste profiel en dit systeem hoort en
+volledig is. Het toont per audit hoeveel regels geslaagd, niet geslaagd, niet van
+toepassing en niet beoordeeld zijn, en na de eindaudit de vergelijking met de baseline
+(onbedoelde regressies, verbeteringen, bestaande en bewuste afwijkingen). Niet-geslaagde
+regels en regressies geven een waarschuwing (exitcode 0). Een ontbrekend, oud, verkeerd,
+afgebroken of onvolledig rapport, of een mislukte `usg fix`, stopt het script met een
+fout. De precieze criteria staan in
+[docs/INTERFACES.md](docs/INTERFACES.md#cis-audit-en-auditvergelijking-eigenaar-8).
 
 ### Firewall: standaard weigeren
 

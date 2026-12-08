@@ -15,7 +15,7 @@ setup_sandbox() {
     mkdir -p "$BIN"
     local tool mock
     for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch find date chmod \
-        grep awk od cut getent flock mkdir paste sleep env; do
+        grep awk od cut getent flock mkdir paste sleep env ln; do
         ln -s "$(command -v "$tool")" "$BIN/$tool"
     done
     for mock in "$ROOT"/tests/mocks/*; do
@@ -88,6 +88,17 @@ called_before() {
     local a b
     a="$(grep -nxF -- "$1" "$MOCK_LOG" | head -1 | cut -d: -f1)"
     b="$(grep -nxF -- "$2" "$MOCK_LOG" | head -1 | cut -d: -f1)"
+    [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]]
+}
+
+# Regelnummer van de eerste aanroep die aan de reguliere expressie (ERE) $1 voldoet.
+call_line() { grep -nE -- "$1" "$MOCK_LOG" | head -1 | cut -d: -f1; }
+
+# Komt de eerste aanroep die aan ERE $1 voldoet vóór de eerste die aan ERE $2 voldoet?
+called_before_re() {
+    local a b
+    a="$(call_line "$1")"
+    b="$(call_line "$2")"
     [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]]
 }
 

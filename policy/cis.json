@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "profile": "cis_level1_workstation",
+  "tailoring": "none",
+  "completeness": {
+    "max_error_unknown": 0
+  },
+  "deliberate_deviations": [
+    {
+      "rule": "service_chronyd_disabled",
+      "owner": "#18",
+      "status": "proposed",
+      "reason": "NTS vereist chrony; USG schakelt chrony uit ten gunste van systemd-timesyncd (voorstel M8-4)",
+      "evidence": "AANNAME"
+    },
+    {
+      "rule": "service_timesyncd_enabled",
+      "owner": "#18",
+      "status": "proposed",
+      "reason": "Met chrony voor NTS staat systemd-timesyncd uit (voorstel M8-4)",
+      "evidence": "AANNAME"
+    }
+  ]
+}

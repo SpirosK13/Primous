@@ -12,6 +12,12 @@ APT_AUTOREMOVE="apt-get -y autoremove --purge"
 APT_USG="apt-get $OPTS install usg"
 USG_FIX="usg fix cis_level1_workstation"
 USG_AUDIT="usg audit cis_level1_workstation"
+# Auditaanroepen met een uniek resultaatpad per uitvoering en fase (ERE).
+AUDIT_RE='^usg audit cis_level1_workstation --results-file .*/var/lib/primous/cis/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}/'
+BASELINE_RE="${AUDIT_RE}baseline/results.xml --html-file "
+FINAL_RE="${AUDIT_RE}final/results.xml --html-file "
+DIAG_RE="${AUDIT_RE}diagnostic/results.xml --html-file "
+NFT_LOAD_RE="^nft -f "
 
 setup() { setup_sandbox; }
 teardown() {
@@ -48,7 +54,7 @@ teardown() {
 @test "--list-modules toont de keten zonder root en zonder aanroepen" {
     run /usr/bin/env -u PRIMOUS_TEST_ROOT PATH="$BIN" "$SCRIPT" --list-modules </dev/null
     [ "$status" -eq 0 ]
-    for id in config preflight backup netprep pro packages usg cis firewall cis_audit reboot password luks validation report; do
+    for id in config preflight backup netprep pro packages usg cis cis_baseline firewall cis_audit reboot password luks validation report; do
         [[ "$output" == *"$id "* ]]
     done
     [[ "$output" == *"not_implemented"* ]]
@@ -118,7 +124,7 @@ teardown() {
     pro_attached
     run_bootstrap --yes
     [ "$status" -eq 0 ]
-    called "$USG_AUDIT"
+    [ -n "$(call_line "$FINAL_RE")" ]
 }
 
 @test "Ubuntu 20.04 is uitgesloten: exitcode 3 vóór iedere wijziging" {
@@ -529,7 +535,8 @@ teardown() {
     usg_enabled
     run_bootstrap --module cis_audit --yes
     [ "$status" -eq 0 ]
-    called "$USG_AUDIT"
+    [ -n "$(call_line "$DIAG_RE")" ]
+    [ -z "$(call_line "$BASELINE_RE")" ]
     not_called_prefix "usg fix"
 }
 
@@ -550,19 +557,22 @@ teardown() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"not_implemented (gepland): config (#14) backup (#10) netprep (#18)"* ]]
     [[ "$output" == *"geldt niet als gevalideerde bootstrap"* ]]
-    [[ "$output" == *"Geslaagd: preflight pro packages usg cis firewall cis_audit reboot"* ]]
+    [[ "$output" == *"Geslaagd: preflight pro packages usg cis cis_baseline firewall cis_audit reboot"* ]]
     [[ "$output" != *"validated"* ]]
 }
 
-@test "--yes: usg inschakelen, installeren, fix, firewall en audit in ketenvolgorde" {
+@test "--yes: usg inschakelen, installeren, fix, baseline, firewall en eindaudit in ketenvolgorde" {
     pro_attached
     run_bootstrap --yes
     [ "$status" -eq 0 ]
     called_before "$APT_AUTOREMOVE" "pro enable usg --assume-yes"
     called_before "pro enable usg --assume-yes" "$APT_USG"
     called_before "$APT_USG" "$USG_FIX"
-    called_before "$USG_FIX" "nft -f $ETC/nftables.conf"
-    called_before "nft -f $ETC/nftables.conf" "$USG_AUDIT"
+    called_before_re "^$USG_FIX\$" "$BASELINE_RE"
+    called_before_re "$BASELINE_RE" "$NFT_LOAD_RE"
+    called_before_re "$NFT_LOAD_RE" "$FINAL_RE"
+    [ "$(grep -c '^usg fix' "$MOCK_LOG")" -eq 1 ]
+    [ "$(grep -c '^usg audit' "$MOCK_LOG")" -eq 2 ]
     [[ "$output" == *"herstart is nodig"* ]]
 }
 
@@ -583,7 +593,9 @@ teardown() {
     called "$APT_USG"
     not_called_prefix "usg fix"
     not_called_prefix "nft "
-    called "$USG_AUDIT"
+    [ -n "$(call_line "$DIAG_RE")" ]
+    [ -z "$(call_line "$BASELINE_RE")" ]
+    [ -z "$(call_line "$FINAL_RE")" ]
     [[ "$output" != *"herstart"* ]]
     [[ "$output" == *"Diagnostische modus (--audit-only): dit is geen volledige bootstrap"* ]]
 }
@@ -600,8 +612,20 @@ teardown() {
     run_bootstrap --yes
     [ "$status" -eq 0 ]
     called "$USG_FIX"
-    called "$USG_AUDIT"
-    run grep -c -- "--tailoring-file" "$MOCK_LOG"
+    [ "$(grep -c "^$USG_AUDIT --results-file " "$MOCK_LOG")" -eq 2 ]
+    run grep -cE -- "--tailoring-file| -t " "$MOCK_LOG"
+    [ "$output" = "0" ]
+}
+
+@test "USG-default-tailoring aanwezig: waarschuwing, profiel blijft expliciet, geen tailoring" {
+    pro_attached
+    mkdir -p "$ETC/usg"
+    touch "$ETC/usg/default-tailoring.xml"
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"USG-default-tailoring"* ]]
+    called "$USG_FIX"
+    run grep -cE -- "--tailoring-file| -t " "$MOCK_LOG"
     [ "$output" = "0" ]
 }
 
@@ -610,6 +634,7 @@ teardown() {
     touch "$MOCK_STATE/fix_fails"
     run_bootstrap --yes
     [ "$status" -eq 1 ]
+    [[ "$output" == *"usg fix gaf exitcode 3"* ]]
     [[ "$output" == *"Stap 'cis' is mislukt"* ]]
     not_called_prefix "usg audit"
     not_called_prefix "nft -f"
@@ -623,95 +648,260 @@ teardown() {
     not_called_prefix "sudo"
 }
 
-# --- CIS-audit ---------------------------------------------------------------------
+# --- CIS-audit (#8) ------------------------------------------------------------------
+# De uitkomst komt uit het XCCDF-resultaatbestand, nooit uit de exitcode van usg. De
+# mock schrijft het rapport met tests/fixtures/cis/render_results.py; afwijkingen per
+# audit via $MOCK_STATE/render_args(.N), één argument per regel.
 
-@test "audit met niet-geslaagde regels: waarschuwing en telling, exitcode 0" {
-    pro_attached
-    touch "$MOCK_STATE/audit_fails"
-    run_bootstrap --yes
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Uitslag: 2 geslaagd, 1 niet geslaagd, 0 fout/onbekend"* ]]
-    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd"* ]]
-    [[ "$output" == *"usg-results-test.xml"* ]]
-    [[ "$output" == *"Klaar"* ]]
+# render_args [N] ARG...: extra argumenten voor de N-de audit (zonder N: elke audit).
+render_args() {
+    local file="$MOCK_STATE/render_args"
+    if [[ "$1" =~ ^[0-9]+$ ]]; then
+        file="$file.$1"
+        shift
+    fi
+    printf '%s\n' "$@" >>"$file"
 }
 
-@test "audit alles geslaagd: telling, geen waarschuwing" {
+# Map met de auditrapporten van de (enige) uitvoering in deze test.
+cis_dir() { find "$PRIMOUS_TEST_ROOT/var/lib/primous/cis" -mindepth 1 -maxdepth 1 -type d; }
+
+@test "CIS: volledige run bewaart baseline, eindaudit, vergelijking en sectie afzonderlijk en root-only" {
     pro_attached
-    run_bootstrap --audit-only --yes
+    run_bootstrap --yes
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Uitslag: 2 geslaagd, 0 niet geslaagd, 0 fout/onbekend"* ]]
+    dir="$(cis_dir)"
+    [[ "$(basename "$dir")" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]]
+    for f in baseline/results.xml baseline/summary.json final/results.xml final/summary.json \
+        compare-baseline-final.json section.json; do
+        [ -f "$dir/$f" ]
+        [ "$(stat -c '%a' "$dir/$f")" = "600" ]
+    done
+    for d in "$PRIMOUS_TEST_ROOT/var/lib/primous/cis" "$dir" "$dir/baseline" "$dir/final"; do
+        [ "$(stat -c '%a' "$d")" = "700" ]
+    done
+    grep -q '"phase": "baseline"' "$dir/baseline/summary.json"
+    grep -q '"phase": "final"' "$dir/final/summary.json"
+    grep -q "\"run_id\": \"$(basename "$dir")\"" "$dir/final/summary.json"
+    grep -q '"report_integration": "not_implemented"' "$dir/section.json"
+    [[ "$output" == *"Uitslag (baseline): 7 geslaagd, 0 niet geslaagd, 1 niet van toepassing, 0 niet beoordeeld"* ]]
+    [[ "$output" == *"Vergelijking baseline -> final: 0 onbedoelde regressies"* ]]
+    [[ "$output" == *"not_implemented, #11"* ]]
     [[ "$output" != *"Niet alle CIS-regels"* ]]
 }
 
-@test "audit met een regel met uitslag 'error': waarschuwing" {
+@test "CIS: geldige audit met afwijkingen: waarschuwing, exitcode 0, bestaande afwijking" {
     pro_attached
-    touch "$MOCK_STATE/audit_rule_error"
-    run_bootstrap --audit-only --yes
+    render_args --set grub2_password=fail
+    run_bootstrap --yes
     [ "$status" -eq 0 ]
-    [[ "$output" == *"1 fout/onbekend"* ]]
-    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd"* ]]
+    [[ "$output" == *"Uitslag (final): 6 geslaagd, 1 niet geslaagd"* ]]
+    [[ "$output" == *"Niet alle CIS-regels zijn geslaagd (1 afwijkingen)"* ]]
+    [[ "$output" == *"0 onbedoelde regressies, 0 verbeteringen, 1 bestaande afwijkingen"* ]]
+    [[ "$output" == *"Klaar"* ]]
 }
 
-@test "audit kon niet worden uitgevoerd: fatale fout" {
+@test "CIS: onbedoelde regressie tussen baseline en eindaudit wordt expliciet gemeld" {
+    pro_attached
+    render_args 2 --set sysctl_kernel_randomize_va_space=fail
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 onbedoelde regressies"* ]]
+    [[ "$output" == *"Onbedoelde CIS-regressies (baseline -> final)"* ]]
+    [[ "$output" == *"sysctl_kernel_randomize_va_space (pass->fail)"* ]]
+    grep -q '"sysctl_kernel_randomize_va_space"' "$(cis_dir)/section.json"
+}
+
+@test "CIS: regressie op een voorgestelde (niet goedgekeurde) bewuste afwijking blijft een regressie" {
+    pro_attached
+    render_args 2 --set service_chronyd_disabled=fail
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"service_chronyd_disabled (pass->fail) — voorgestelde bewuste afwijking, nog niet goedgekeurd"* ]]
+}
+
+@test "CIS: verbetering tussen baseline en eindaudit" {
+    pro_attached
+    render_args 1 --set grub2_password=fail
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"0 onbedoelde regressies, 1 verbeteringen"* ]]
+}
+
+@test "CIS: niet-beoordeelde regel (notchecked) is onzekerheid: waarschuwing, exitcode 0" {
+    pro_attached
+    render_args --set sshd_limit_user_access=notchecked
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 niet beoordeeld"* ]]
+    [[ "$output" == *"niet beoordeeld (notchecked, error of unknown)"* ]]
+}
+
+@test "CIS: regel met uitslag 'error' maakt de audit onvolledig: exitcode 1" {
+    pro_attached
+    render_args --set grub2_password=error
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"1 regel(s) met uitslag error/unknown (toegestaan: 0); audit onvolledig"* ]]
+    [[ "$output" != *"Klaar"* ]]
+}
+
+@test "CIS: uitsluitend niet-beoordeelde regels worden afgewezen" {
+    pro_attached
+    render_args --all notchecked
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"uitsluitend niet-beoordeelde of niet-toepasselijke regels"* ]]
+}
+
+@test "CIS: rapport zonder geselecteerde regels wordt afgewezen" {
+    pro_attached
+    render_args --all notselected
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"bevat geen geselecteerde CIS-regels"* ]]
+}
+
+@test "CIS: usg audit met exitcode 1 telt niet, ook niet met een rapport" {
+    pro_attached
+    touch "$MOCK_STATE/audit_error_report"
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usg audit (fase diagnostic) gaf exitcode 1"* ]]
+}
+
+@test "CIS: audit kon niet worden uitgevoerd: fatale fout" {
     pro_attached
     touch "$MOCK_STATE/audit_error"
     run_bootstrap --audit-only --yes
     [ "$status" -eq 1 ]
-    [[ "$output" == *"de audit is niet uitgevoerd"* ]]
+    [[ "$output" == *"gaf exitcode 1"* ]]
     [[ "$output" != *"Klaar"* ]]
 }
 
-@test "audit zonder foutcode maar zonder rapport: fatale fout" {
+@test "CIS: exitcode 0 maar geen rapport, of alleen HTML: fatale fout" {
     pro_attached
     touch "$MOCK_STATE/audit_no_report"
     run_bootstrap --audit-only --yes
     [ "$status" -eq 1 ]
-    [[ "$output" == *"geen nieuw XML-rapport"* ]]
-}
-
-@test "audit met alleen een HTML-rapport: fatale fout" {
-    pro_attached
+    [[ "$output" == *"resultaatbestand"*"ontbreekt"* ]]
+    rm "$MOCK_STATE/audit_no_report"
     touch "$MOCK_STATE/audit_html_only"
     run_bootstrap --audit-only --yes
     [ "$status" -eq 1 ]
-    [[ "$output" == *"geen nieuw XML-rapport"* ]]
+    [[ "$output" == *"resultaatbestand"*"ontbreekt"* ]]
 }
 
-@test "audit met leeg XML-rapport: fatale fout" {
+@test "CIS: leeg of afgebroken rapport: fatale fout" {
     pro_attached
     touch "$MOCK_STATE/audit_empty_report"
     run_bootstrap --audit-only --yes
     [ "$status" -eq 1 ]
-    [[ "$output" == *"Het auditrapport is ongeldig (onleesbaar of onvolledig"* ]]
-    [[ "$output" != *"Klaar"* ]]
-}
-
-@test "audit met afgebroken XML-rapport: fatale fout" {
-    pro_attached
-    touch "$MOCK_STATE/audit_partial_report"
+    [[ "$output" == *"resultaatbestand is leeg"* ]]
+    rm "$MOCK_STATE/audit_empty_report"
+    render_args --truncate 3000
     run_bootstrap --audit-only --yes
     [ "$status" -eq 1 ]
-    [[ "$output" == *"Het auditrapport is ongeldig (onleesbaar of onvolledig"* ]]
+    [[ "$output" == *"onleesbaar of onvolledig XML"* ]]
 }
 
-@test "audit met XML zonder uitgevoerde regels: fatale fout" {
+@test "CIS: oud rapport (gestart vóór deze fase) wordt afgewezen" {
     pro_attached
-    touch "$MOCK_STATE/audit_no_results"
+    render_args --start 2020-01-01T00:00:00+00:00 --end 2020-01-01T00:05:00+00:00
     run_bootstrap --audit-only --yes
     [ "$status" -eq 1 ]
-    [[ "$output" == *"bevat geen uitgevoerde CIS-regels"* ]]
+    [[ "$output" == *"gestart vóór deze auditfase"* ]]
 }
 
-@test "audit: een oud rapport telt niet mee" {
+@test "CIS: verkeerd profiel, tailoringprofiel of tailoring in het rapport wordt afgewezen" {
     pro_attached
-    printf '<?xml version="1.0"?><B><rule-result><result>pass</result></rule-result></B>\n' \
-        >"$USG_DIR/usg-results-oud.xml"
-    touch -d "2020-01-01" "$USG_DIR/usg-results-oud.xml"
-    touch "$MOCK_STATE/audit_error"
+    render_args --profile xccdf_org.ssgproject.content_profile_cis_level2_workstation
     run_bootstrap --audit-only --yes
     [ "$status" -eq 1 ]
-    [[ "$output" == *"de audit is niet uitgevoerd"* ]]
+    [[ "$output" == *"verwacht 'xccdf_org.ssgproject.content_profile_cis_level1_workstation'"* ]]
+    rm "$MOCK_STATE/render_args"
+    render_args --profile xccdf_org.ssgproject.content_profile_cis_level1_workstation_customized
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"tailoringprofiel"* ]]
+    rm "$MOCK_STATE/render_args"
+    render_args --tailoring
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Primous gebruikt geen tailoring"* ]]
+}
+
+@test "CIS: rapport van een ander systeem wordt afgewezen" {
+    pro_attached
+    render_args --host ander-systeem
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"hoort niet bij dit systeem"* ]]
+}
+
+@test "CIS: structuurfouten (DOCTYPE, twee TestResults, regel zonder uitslag) worden afgewezen" {
+    pro_attached
+    render_args --doctype
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"DOCTYPE of ENTITY"* ]]
+    rm "$MOCK_STATE/render_args"
+    render_args --two-testresults
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"precies één TestResult"* ]]
+    rm "$MOCK_STATE/render_args"
+    render_args --drop grub2_password
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"zonder uitslag (afgebroken audit)"* ]]
+}
+
+@test "CIS: rapport met te ruime rechten of als symlink wordt afgewezen" {
+    pro_attached
+    touch "$MOCK_STATE/audit_world_readable"
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"leesbaar of schrijfbaar voor groep of anderen"* ]]
+    rm "$MOCK_STATE/audit_world_readable"
+    touch "$MOCK_STATE/audit_symlink"
+    run_bootstrap --audit-only --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"geen gewoon bestand (of is een symlink)"* ]]
+}
+
+@test "CIS: onvolledige baseline geldt als mislukte hardening: stopt vóór de firewall" {
+    pro_attached
+    render_args 1 --truncate 3000
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Stap 'cis_baseline' is mislukt"* ]]
+    not_called_prefix "nft -f"
+    [ -z "$(call_line "$FINAL_RE")" ]
+    [ "$(grep -c '^usg fix' "$MOCK_LOG")" -eq 1 ]
+    grep -q '"complete": false' "$(cis_dir)/baseline/summary.json"
+}
+
+@test "CIS: andere regelset in de eindaudit: niet vergelijkbaar, exitcode 1" {
+    pro_attached
+    render_args 2 --set kernel_module_cramfs_disabled=notselected
+    run_bootstrap --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"niet vergelijkbaar: andere regelset (1 verdwenen, 0 nieuw)"* ]]
+}
+
+@test "CIS: twee opeenvolgende volledige runs: elk één fix vóór de configuratie, geen fix achteraf" {
+    pro_attached
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    sleep 1
+    run_bootstrap --yes
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^usg fix' "$MOCK_LOG")" -eq 2 ]
+    [ "$(find "$PRIMOUS_TEST_ROOT/var/lib/primous/cis" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2 ]
+    # Per run: fix, baseline, firewall, eindaudit; nooit een fix na de firewall.
+    run awk '/^usg fix/ { s = s "F" } /^usg audit/ { s = s "A" } /^nft -f / { s = s "N" } END { print s }' "$MOCK_LOG"
+    [ "$output" = "FANAFANA" ]
 }
 
 # --- Firewall: standaard weigeren ----------------------------------------------
@@ -723,7 +913,8 @@ teardown() {
     NFT_LOAD="nft -f $ETC/nftables.conf"
     called "$NFT_LOAD"
     called_before "$USG_FIX" "$NFT_LOAD"
-    called_before "$NFT_LOAD" "$USG_AUDIT"
+    called_before_re "$BASELINE_RE" "$NFT_LOAD_RE"
+    called_before_re "$NFT_LOAD_RE" "$FINAL_RE"
     [[ "$output" == *"Firewall: standaard weigeren actief"* ]]
 }
 
@@ -793,7 +984,7 @@ teardown() {
     cmp "$BATS_TEST_TMPDIR/conf0" "$ETC/nftables.conf"
     cmp "$BATS_TEST_TMPDIR/rules0" "$ETC/inet-filter.rules"
     not_called_prefix "nft -f"
-    not_called_prefix "usg audit"
+    [ -z "$(call_line "$FINAL_RE")" ]
 }
 
 @test "firewall: laden mislukt: vorige configuratie teruggezet en opnieuw geladen" {
@@ -807,7 +998,7 @@ teardown() {
     cmp "$BATS_TEST_TMPDIR/conf0" "$ETC/nftables.conf"
     cmp "$BATS_TEST_TMPDIR/rules0" "$ETC/inet-filter.rules"
     [ "$(grep -c "^nft -f $ETC/nftables.conf$" "$MOCK_LOG")" -eq 2 ]
-    not_called_prefix "usg audit"
+    [ -z "$(call_line "$FINAL_RE")" ]
 }
 
 @test "firewall: geen policy drop na laden: fatale fout" {
@@ -825,7 +1016,7 @@ teardown() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"nftables is niet actief"* ]]
     not_called_prefix "nft "
-    called "$USG_AUDIT"
+    [ -n "$(call_line "$FINAL_RE")" ]
 }
 
 @test "firewall: niet bij --audit-only of --module packages" {
