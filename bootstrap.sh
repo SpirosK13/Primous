@@ -188,7 +188,6 @@ if [[ $((SKIP_CIS + AUDIT_ONLY + (${#MODULE} > 0 ? 1 : 0))) -gt 1 ]]; then
     die_usage "--module, --audit-only en --skip-cis kunnen niet worden gecombineerd."
 fi
 if [[ $SKIP_CIS -eq 1 ]]; then
-    warn "--skip-cis is verouderd en niet bedoeld voor normaal gebruik; dit is '--module packages' (alleen apt-updates, geen volledige bootstrap)."
     MODULE="packages"
 fi
 if [[ -n "$MODULE" ]]; then
@@ -226,6 +225,9 @@ trap core_on_exit EXIT
 
 echo "primous bootstrap $(core_version "$SCRIPT_DIR")"
 echo "Uitvoering $PRIMOUS_RUN_ID, modus $PRIMOUS_MODE${MODULE:+ ($MODULE)}, namens $PRIMOUS_ORIG_USER (uid $PRIMOUS_ORIG_UID)"
+if [[ $SKIP_CIS -eq 1 ]]; then
+    warn "--skip-cis is verouderd en niet bedoeld voor normaal gebruik; dit is '--module packages' (alleen apt-updates, geen volledige bootstrap)."
+fi
 
 lock_rc=0
 lock_acquire primous || lock_rc=$?
