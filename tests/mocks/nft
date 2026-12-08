@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Nep-'nft' voor de unittests. Toestand in $MOCK_STATE:
-#   nft_check_fails  'nft -c' (syntaxcontrole) mislukt
-#   nft_load_fails   het eerstvolgende 'nft -f' mislukt (eenmalig)
-#   nft_no_policy    laden lukt, maar de geladen regels hebben geen policy drop
-# Bij laden wordt het bestand uit de include-regel de 'actieve' ruleset.
+#   nft_check_fails        'nft -c' (syntaxcontrole) mislukt
+#   nft_load_fails         het eerstvolgende 'nft -f' mislukt (eenmalig)
+#   nft_load_fails_always  ieder 'nft -f' mislukt (ook herstel)
+#   nft_list_fails         'nft list ruleset' mislukt
+#   nft_no_policy          laden lukt, maar de geladen regels hebben geen policy drop
+# Bij laden wordt het bestand uit de include-regel de 'actieve' ruleset; een
+# bestand zonder include (zoals het herstel van lib/backup.sh) wordt zelf de
+# actieve ruleset, zonder de regel 'flush ruleset'.
 set -euo pipefail
 printf 'nft %s\n' "$*" >>"$MOCK_LOG"
 
@@ -13,9 +17,14 @@ case "${1:-}" in
     -c)
         [[ -f "$MOCK_STATE/nft_check_fails" ]] && exit 1
         inc="$(included "$3")"
-        [[ -s "$inc" ]] || exit 1
+        if [[ -n "$inc" ]]; then
+            [[ -s "$inc" ]] || exit 1
+        else
+            [[ -s "$3" ]] || exit 1
+        fi
         ;;
     -f)
+        [[ -f "$MOCK_STATE/nft_load_fails_always" ]] && exit 1
         if [[ -f "$MOCK_STATE/nft_load_fails" ]]; then
             rm -f "$MOCK_STATE/nft_load_fails"
             exit 1
@@ -24,13 +33,14 @@ case "${1:-}" in
         if [[ -n "$inc" ]]; then
             cp "$inc" "$MOCK_STATE/ruleset"
         else
-            cp "$2" "$MOCK_STATE/ruleset"
+            sed '/^flush ruleset$/d' "$2" >"$MOCK_STATE/ruleset"
         fi
         if [[ -f "$MOCK_STATE/nft_no_policy" ]]; then
             sed -i 's/policy drop;//' "$MOCK_STATE/ruleset"
         fi
         ;;
     list)
+        [[ -f "$MOCK_STATE/nft_list_fails" ]] && exit 1
         cat "$MOCK_STATE/ruleset"
         ;;
     *)

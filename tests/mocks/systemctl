@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
-# Nep-'systemctl' voor de unittests. Toestand: nftables_inactive.
+# Nep-'systemctl' voor de unittests. Toestand: nftables_inactive,
+# systemctl_stop_fails. 'stop <unit>.timer' annuleert een timer van de
+# nep-systemd-run (zie tests/mocks/systemd-run).
 printf 'systemctl %s\n' "$*" >>"$MOCK_LOG"
 if [[ "$*" == "is-active --quiet nftables" ]]; then
     [[ -f "$MOCK_STATE/nftables_inactive" ]] && exit 3
+    exit 0
+fi
+if [[ "${1:-}" == stop && "${2:-}" == *.timer ]]; then
+    [[ -f "$MOCK_STATE/systemctl_stop_fails" ]] && exit 1
+    rm -f "$MOCK_STATE/units/$2"
     exit 0
 fi
 exit 0

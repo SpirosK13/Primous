@@ -143,3 +143,16 @@ herstarten en het dagelijkse werk controleren.
   als voorwaarde voor een release.
 - **Moduletests**: elk functioneel issue van Epic [#6](https://github.com/SpirosK13/Primous/issues/6)
   levert eigen positieve en negatieve tests.
+- **Back-up en herstel** ([#10](https://github.com/SpirosK13/Primous/issues/10), voorbereid
+  op de branch `feat/issue-10-backup`, niet op `main`): `tests/backup.bats` test
+  registratie en idempotentie, back-uprechten (`0700`/`0600`), atomair schrijven
+  (validatie, symlinkaanvallen, onveilige mappen, onderbroken toepassing), foutinjectie
+  met een generieke testconfiguratie (installatie-, validatie-, laad- en
+  verificatiefout), herstel van afwezigheid, modus, mtime en symlinks, de bestaande
+  firewallconfiguratie met nep-`nft`, mislukt herstel met niet-nul-exitcode,
+  tijdgestuurd herstel via nep-`systemd-run`/`systemctl` (ook na het wegvallen van de
+  sessie), de offline herstel-CLI en het bewaarbeleid. Waar dat zonder hostwijziging
+  kan, draaien ook echte `nft` en de CLI in een eigen netwerk-namespace (`unshare`);
+  anders worden die tests overgeslagen. Herstel naar een andere eigenaar draait alleen
+  als root; volledige eigenaars-, echte systemd-timer- en netwerkfoutscenario's horen
+  in de VM-test ([#25](https://github.com/SpirosK13/Primous/issues/25)).

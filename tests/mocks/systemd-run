@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Nep-'systemd-run' voor de unittests: testabstractie van de systemd-timer van
+# rollback_arm (lib/backup.sh). Toestand in $MOCK_STATE:
+#   systemd_run_fails  mislukt zonder iets te plannen
+#   timer_manual       de timer gaat niet vanzelf af; de test voert
+#                      $MOCK_STATE/units/<unit>.cmd (NUL-gescheiden) zelf uit
+#   timer_delay        seconden tot de timer afgaat (standaard 1, i.p.v. --on-active)
+# Zoals systemd voert de timer het commando los van de aanroeper uit (setsid),
+# dus ook als de aanroepende sessie wegvalt. 'systemctl stop <unit>.timer'
+# (nep-systemctl) verwijdert $MOCK_STATE/units/<unit>.timer en annuleert zo.
+set -euo pipefail
+printf 'systemd-run %s\n' "$*" >>"$MOCK_LOG"
+[[ -f "$MOCK_STATE/systemd_run_fails" ]] && exit 1
+
+unit=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --unit=*) unit="${1#--unit=}" ;;
+        --)
+            shift
+            break
+            ;;
+        -*) ;;
+        *) break ;;
+    esac
+    shift
+done
+if [[ -z "$unit" || $# -eq 0 ]]; then
+    echo "nep-systemd-run: --unit en een commando zijn vereist" >&2
+    exit 64
+fi
+
+units="$MOCK_STATE/units"
+mkdir -p "$units"
+printf '%s\0' "$@" >"$units/$unit.cmd"
+: >"$units/$unit.timer"
+[[ -f "$MOCK_STATE/timer_manual" ]] && exit 0
+
+delay=1
+[[ -f "$MOCK_STATE/timer_delay" ]] && delay="$(cat "$MOCK_STATE/timer_delay")"
+# shellcheck disable=SC2016 # bewust enkele aanhalingstekens: de losgekoppelde bash expandeert
+setsid bash -c '
+    timer="$1" delay="$2"
+    shift 2
+    sleep "$delay"
+    [[ -f "$timer" ]] || exit 0
+    rm -f "$timer"
+    rc=0
+    "$@" >"$timer.out" 2>&1 || rc=$?
+    echo "$rc" >"$timer.rc"
+' _ "$units/$unit.timer" "$delay" "$@" </dev/null >/dev/null 2>&1 &
+exit 0

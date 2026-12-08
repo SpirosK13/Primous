@@ -138,19 +138,78 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 
 ## Back-up, atomair schrijven en herstel (eigenaar #10)
 
-- `lib/backup.sh`:
-  - `backup_register MODULE PAD...`: vóór een wijziging; bewaart inhoud, eigenaar,
-    rechten en SELinux/ACL-loze metadata, of de oorspronkelijke afwezigheid.
-  - `backup_register_nft MODULE`: bewaart de actieve nftables-ruleset.
-  - `atomic_write PAD MODUS EIGENAAR [VALIDATIECOMMANDO...]`: leest de inhoud van stdin,
-    schrijft naar een tijdelijk bestand in dezelfde map, valideert, `fsync` en `rename`.
-  - `backup_restore MODULE` en `backup_restore_all`: herstellen in omgekeerde volgorde;
-    niet-nul als iets niet hersteld kon worden.
-  - `rollback_arm SECONDEN MODULE` en `rollback_disarm`: tijdgestuurd lokaal herstel dat
-    ook werkt als de uitvoerende verbinding wegvalt (bijv. firewall).
-- Opslag: `/var/lib/primous/backups/<run-id>/`, `0700 root:root`.
-- Herstel naar een minder strikte toestand geeft status `failed` (geen deploymentgereedheid).
-- LUKS-headerback-ups vallen hier buiten (eigenaar #20).
+> Verfijnd door #10 (branch `feat/issue-10-backup`, nog niet op `main`).
+
+- `lib/backup.sh` (dunne bash-laag) en `lib/py/backup.py` (`python3 -I`; motor én
+  offline herstel-CLI). Vereist `PRIMOUS_RUN_ID`. Meldingen gaan via `log_info`,
+  `log_warn` en `log_error` van #11; tot de integratie met #11 is er alleen een
+  gemarkeerde terugval naar stderr (geen eigen logbestand).
+  - `backup_register MODULE PAD...`: vóór een wijziging. Bewaart inhoud, modus,
+    eigenaar, groep, atime/mtime en SHA-256 van een gewoon bestand, het doel van een
+    symlink, of de oorspronkelijke afwezigheid (inclusief ontbrekende bovenliggende
+    mappen). Mappen, apparaten, ACL's en xattrs worden niet bewaard (xattrs geven een
+    waarschuwing). Herhaalde aanroep voor dezelfde module en hetzelfde pad is
+    idempotent: de eerste toestand blijft bewaard. De eerste registratie van een pad in
+    een uitvoering is het herstelpunt `original`; een latere registratie door een andere
+    module (bijv. na USG) is een tussentijds herstelpunt `intermediate`.
+  - `backup_register_nft MODULE`: bewaart `nft list ruleset`. Niet-nul als de ruleset
+    niet leesbaar is; de module mag dan niets wijzigen.
+  - `atomic_write PAD MODUS EIGENAAR [VALIDATIECOMMANDO...]`: leest de inhoud van
+    stdin, schrijft naar `.<naam>.primous-tmp-<hex>` in dezelfde map met de definitieve
+    modus (maximaal `0777`) en eigenaar (`GEBRUIKER:GROEP`, namen of getallen), roept
+    `VALIDATIECOMMANDO... <tijdelijk bestand>` aan (pad als laatste argument), en doet
+    alleen bij exitcode 0 `fsync`, `rename` en `fsync` van de map. Weigert: een pad
+    zonder `backup_register` in deze uitvoering, een doel dat een symlink of geen gewoon
+    bestand is (ook als dat tijdens de validatie verandert), een bovenliggende map die
+    schrijfbaar is voor groep of anderen of niet van root/de uitvoerder is, en ontbrekende
+    mappen (de module maakt die zelf, ná de registratie).
+  - `backup_restore MODULE` en `backup_restore_all`: herstellen de registraties in
+    omgekeerde volgorde (netto: de toestand van vóór de eerste wijziging van de module,
+    respectievelijk de oorspronkelijke toestand). Oorspronkelijk afwezige bestanden en
+    door de uitvoering aangemaakte lege mappen worden verwijderd; de ruleset wordt met
+    `flush ruleset` + bewaarde regels als één transactie geladen (`nft -c -f`, `nft -f`)
+    en daarna vergeleken. Iedere stap wordt geverifieerd. Achtergebleven tijdelijke
+    bestanden van een onderbroken `atomic_write` worden opgeruimd. Niet-nul met een
+    `ERROR`-melding per onderdeel dat handmatig herstel vereist; de overige onderdelen
+    worden wel hersteld. Na een timerherstel weigeren `backup_register` en
+    `atomic_write` verdere wijzigingen in die uitvoering.
+  - `rollback_arm SECONDEN MODULE` (30–86400) en `rollback_disarm`: plant met
+    `systemd-run --on-active` een transient systemd-timer `primous-rollback-<run-id>`
+    die zonder netwerk en los van de uitvoerende sessie (SSH, terminal, het
+    Primous-proces zelf) `backup_restore MODULE` uitvoert. De timer voert een kopie
+    van `backup.py` uit de root-only back-upmap uit, niet de checkout. `rollback_disarm`
+    stopt de timer en markeert het herstel als uitgeschakeld (ook een timer die toch nog
+    start, doet dan niets); exitcode 3 als het herstel al is uitgevoerd. Niet-nul bij
+    `rollback_arm` betekent: de risicovolle wijziging niet uitvoeren. Testabstractie: de
+    nep-commando's `tests/mocks/systemd-run` en `tests/mocks/systemctl`.
+  - `backup_recovery_status`: drukt `none`, `restored` of `restore_failed` af; exitcode
+    0 alleen bij `none`. Iedere uitgevoerde rollback betekent dat de doeltoestand niet
+    is bereikt en mogelijk een minder strikte toestand is teruggezet: #23 zet dan
+    `failed` (geen deploymentgereedheid). `restored` is nooit een geslaagde eindstatus.
+  - `backup_recovery_json`: herstelresultaten als JSON-array (`module`, `target`,
+    `point`, `action` `restored`/`removed`/`unchanged`/`failed`, `detail`, `at`,
+    `reason`, `scope`) voor `recovery[]` in het rapport. **Integratie met
+    `report.py` (#11) volgt bij de rebase op #11.**
+  - `backup_prune [AANTAL]`: bewaarbeleid, zie hieronder. De orchestrator (#7) roept dit
+    aan het einde van een uitvoering aan.
+- Herstel-CLI (offline, zonder bash-bibliotheken of netwerk): `python3 -I
+  lib/py/backup.py list | show RUN-ID | restore --run-id RUN-ID (--module ID | --all) |
+  status --run-id RUN-ID | prune [--keep N]`.
+- Opslag: `/var/lib/primous/backups/<run-id>/` met `manifest.json`, `blobs/`,
+  `recovery.json`, `rollback.json` en `restore.py`; mappen `0700`, bestanden `0600`,
+  eigenaar de uitvoerder (root). Mappen met andere eigenaar, ruimere rechten of een
+  symlink worden geweigerd. Een globale `flock` (`backups/.lock`) ordent registratie,
+  herstel en timer. Alleen `PRIMOUS_TEST_ROOT` verplaatst de opslag (tests); de
+  afscherming van testhaken bij echte rootuitvoering is van #7.
+- Bewaarbeleid (voorlopig, **(M4)**): de back-ups van de laatste 10 uitvoeringen,
+  geordend op een eigen volgnummer (niet op de klok, die vóór NTS (#18) onbetrouwbaar
+  kan zijn). Nooit verwijderd: de huidige uitvoering, uitvoeringen met onvolledig
+  herstel en uitvoeringen met een actief tijdgestuurd herstel.
+- Geen automatische terugdraaiing van gebruikerswachtwoorden (#19) of LUKS-sleutels; een
+  mislukte verificatie verwijdert nooit werkende toegang. LUKS-headerback-ups vallen
+  buiten deze opslag (eigenaar #20). APT-updates en USG worden niet teruggedraaid.
+- Iedere module registreert haar eigen beheerde configuraties en levert de hersteltests
+  daarvan (T19); integrale foutinjectie is van #13.
 
 ## Configuratie (eigenaar #14)
 
@@ -242,3 +301,9 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - **(M1)** Exitcode bij een afgewezen bevestiging: 0 behouden of een eigen code invoeren.
 - **(M2)** Veilige behandeling van dynamische (CDN-)bestemmingen in een default-deny-firewall.
 - **(M3)** Mappenstructuur `lib/`, `modules/` en `policy/` zoals hierboven.
+- **(M4)** Bewaarbeleid van configuratieback-ups: voorlopig de laatste 10 uitvoeringen
+  (#10).
+- **(M5)** Tijdgestuurd herstel na een herstart: de transient timer van `rollback_arm`
+  overleeft geen herstart. Bestanden staan dan al in de nieuwe toestand; herstel gaat via
+  de herstel-CLI. Een persistente variant (unit in `/etc/systemd/system`) is mogelijk
+  maar niet besloten (#10, #9).
