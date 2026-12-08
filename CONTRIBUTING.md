@@ -43,8 +43,8 @@ en (voor de documentatie- en releasecontroles) Node.js 22 (minimaal 22.14) en Py
 
 | Controle | Commando |
 | --- | --- |
-| ShellCheck | `shellcheck bootstrap.sh scripts/*.sh tests/mocks/* tests/*.bash tests/*.bats` |
-| Opmaak (shfmt) | `shfmt -d bootstrap.sh scripts/*.sh tests/mocks/* tests/*.bash` |
+| ShellCheck | `shellcheck bootstrap.sh lib/*.sh modules/*.sh scripts/*.sh tests/mocks/* tests/*.bash tests/*.bats` |
+| Opmaak (shfmt) | `shfmt -d bootstrap.sh lib/*.sh modules/*.sh scripts/*.sh tests/mocks/* tests/*.bash` |
 | Unittests | `bats tests/` |
 | Node-tooling (eenmalig) | `npm ci` |
 | Markdownlint | `npx markdownlint-cli2` |
@@ -187,7 +187,8 @@ weigert de releaseplugin iedere `1.x`-versie.
 
 ### Hardeningwijzigingen
 
-Wijzigt een release `bootstrap.sh` of `files/`, dan vereist de releasegate een geslaagde
+Wijzigt een release runtimecode (`bootstrap.sh`, `lib/`, `modules/`, `policy/` of
+`files/`), dan vereist de releasegate een geslaagde
 echte CIS-integratietest op de te publiceren commit: start na de merge *Actions →
 Integratie CIS (Ubuntu Pro) → Run workflow* op `main` met modus `fix`. Na een geslaagde
 run start de workflow *Release* vanzelf opnieuw. De CIS-integratietest draait alleen op

@@ -75,17 +75,22 @@ jobs:
             > "$RUNNER_TEMP/ruleset.txt"
           cat "$RUNNER_TEMP/ruleset.txt"
           tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"
-      - name: --help en --version zonder root
+      - name: --help, --version en --list-modules zonder root
         run: |
           ./bootstrap.sh --help
           ./bootstrap.sh --version
-      - name: Volledige apt-route (--skip-cis)
-        run: sudo ./bootstrap.sh --skip-cis
+          ./bootstrap.sh --list-modules
+      - name: Preflight (alleen lezen) op een ondersteunde versie
+        run: sudo ./bootstrap.sh --module preflight </dev/null
+      - name: Volledige apt-route (--module packages)
+        run: sudo ./bootstrap.sh --module packages --yes </dev/null
       - name: Tweede run moet ook slagen (idempotent)
-        run: sudo ./bootstrap.sh --skip-cis
-      - name: Zonder terminal en zonder Pro moet CIS netjes stoppen
+        run: sudo ./bootstrap.sh --module packages --yes </dev/null
+      - name: Zonder terminal en zonder Pro moet de volledige run in de preflight stoppen
         run: |
-          if sudo ./bootstrap.sh --yes </dev/null; then
-            echo "::error::bootstrap.sh had moeten stoppen"
+          rc=0
+          sudo ./bootstrap.sh --yes </dev/null || rc=$?
+          if [ "$rc" -ne 3 ]; then
+            echo "::error::bootstrap.sh had in de preflight moeten stoppen (exitcode 3), kreeg $rc"
             exit 1
           fi
