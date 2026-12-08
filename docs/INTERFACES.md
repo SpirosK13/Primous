@@ -325,6 +325,25 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   vereiste check van #13, bijvoorbeeld `acceptance (24.04)` uit
   `.github/workflows/acceptance.yml`, zodra #13 die levert.
 
+Verfijning door #13 (voorbereidende branch `test/issue-13-acceptance`, niet op `main`;
+details in [TESTING.md](TESTING.md#integrale-acceptatie-gepland-13)):
+
+- Workflow *Acceptatie* levert per ondersteunde versie de check `acceptance (<versie>)` en
+  daarnaast de verzamelcheck `acceptance`, die alleen slaagt als iedere versie uit
+  `policy/ubuntu-support.json` geslaagd is. Voorstel aan #4: de gate vereist alleen
+  `acceptance` (geen tweede versielijst in de gate) en *Release* start ook na *Acceptatie*
+  **(M13-1, M13-2)**. `.github/release-gate.json` is niet gewijzigd.
+- Verplichte scenario's staan in `tests/acceptance/scenarios.json` (nu `acceptance`); een
+  matrixcel slaagt alleen als ieder verplicht scenario `passed` is op exact `github.sha`
+  (`result.json`: `source` = `git:<sha>`, `counts_as_acceptance`), anders faalt ze.
+- Verwacht van #25 **(M13-3)**: een testkanaal dat onafhankelijk is van de firewall in de
+  VM; `tests/vm/lib/vm.sh` zet dan `VM_EXEC_FIREWALL_SAFE=1`. Zonder dat kanaal melden de
+  acceptatiescenario's `not_implemented` en koppelen ze Ubuntu Pro niet.
+- Gelezen contracten: de tabel van `bootstrap.sh --list-modules` (kolommen `ID TYPE EIGENAAR
+  MODI VEREIST BESCHRIJVING`; `gepland` = nog niet geïntegreerd) en het JSON-rapport, met
+  `steps[]` in uitvoeringsvolgorde. Een machineleesbare modulelijst is een wens aan #7
+  **(M13-9)**.
+
 ## Beslispunten
 
 - **(M1)** Exitcode bij een afgewezen bevestiging: 0 behouden of een eigen code invoeren.
@@ -343,3 +362,5 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 - **(M8)** Een `--pro-token-file` moet eigendom zijn van root (contract Secrets); een
   tokenbestand van de gewone gebruiker wordt nu geweigerd.
 - **(M9)** Exitcode 2 als een bevestiging nodig is zonder terminal en zonder `--yes`.
+- **(M13-1–M13-11)** Integrale acceptatie en releasekoppeling (#13): zie
+  [TESTING.md](TESTING.md#beslispunten-acceptatie).
