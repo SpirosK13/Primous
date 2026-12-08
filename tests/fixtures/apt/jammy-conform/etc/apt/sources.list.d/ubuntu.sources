@@ -1,0 +1,15 @@
+# Beheerd door Primous (issue #21, pakketbronbeleid).
+# Handmatige wijzigingen worden bij de volgende uitvoering gecorrigeerd;
+# het origineel staat in de back-up van de uitvoering (#10).
+
+Types: deb
+URIs: https://archive.ubuntu.com/ubuntu
+Suites: jammy jammy-updates
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: https://security.ubuntu.com/ubuntu
+Suites: jammy-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

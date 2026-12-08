@@ -191,6 +191,65 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - #9 compileert de allowlist uit alle aanwezige bestanden; een module zonder bestand krijgt
   geen uitgaand verkeer. Deploymentuitbreidingen volgen een eigen, gecontroleerd pad (#9).
 
+## Pakketvertrouwen (eigenaar #21)
+
+> **Voorbereidende branch** `feat/issue-21-apt` (issue
+> [#21](https://github.com/SpirosK13/Primous/issues/21)); niet beschikbaar op `main`.
+
+- Beleid in Git: `policy/apt-sources.json` (per ondersteunde release de officiële
+  Ubuntu-bronnen, Pro-diensten, getolereerde globale sleutel en goedgekeurde
+  deploymentbronnen). Netwerkbestemmingen: `policy/network/apt.json` (TCP 443,
+  dynamisch).
+- Module `modules/apt.sh` volgens het modulecontract, plus de read-only functie
+  `mod_apt_check_phase initial|pro|final` als integratiepunt voor #18 (minimale veilige
+  initialisatie, B5) en de Pro-stap van #7 (door Pro toegevoegde bronnen vóór gebruik).
+- `lib/py/apt_policy.py` (`python3 -I`), alleen lezen. Exitcodes: 0 conform, 1 kritieke
+  bevinding of drift, 2 ongeldige invoer of niet-ondersteunde release/architectuur.
+
+  | Subcommando | Doel | Gebruiker |
+  | --- | --- | --- |
+  | `audit --arch A [--phase initial\|pro\|final]` | Bevindingen als JSON (`id`, `severity`, `path`, `detail`, `drift`) | `validate`, #18, #7 |
+  | `plan --arch A [--format json\|nul\|text]` | Correctieplan: `keep`, `write`, `disable`, `remove`, `manual` | `plan`, `apply` |
+  | `content --arch A --path P` | Gewenste inhoud voor een `write`/`disable`-actie | `apply` |
+  | `check-file --arch A --target P BESTAND` | Validatiecommando voor `atomic_write` (#10) | `apply` |
+  | `drift --arch A` | Driftinterface: `{"module": "apt", "drift": bool, "findings": [...]}` | #12 |
+  | `managed-paths --arch A` | NUL-gescheiden paden die `apply` zou wijzigen | #10 (registratie) |
+  | `endpoints` | Toegestane pakketbron- en Canonical-bestemmingen | #9 |
+  | `check-endpoint HOST [ADRES...]` | Dynamische endpointvalidatie: host uit beleid, alleen globale unicastadressen | #9 |
+  | `policy-check [--network PAD]` | Beleid en netwerkbestand consistent | CI, preflight |
+
+- Weigert (kritiek): andere transporten dan `https`, inloggegevens in URI's, `trusted`,
+  `allow-insecure`, `allow-weak`, `allow-downgrade-to-insecure`, `check-valid-until=no`,
+  `check-date=no` en onbekende bronopties; ontbrekende, ingesloten of meervoudige
+  `Signed-By`; een andere sleutel dan het beleid voorschrijft; sleutelbestanden die
+  ontbreken, een symlink zijn, een verkeerde eigenaar hebben of schrijfbaar zijn voor
+  groep/anderen; niet-goedgekeurde hosts en PPA's; niet-toegestane suites (bijv.
+  `-proposed`) en componenten; `/etc/apt/trusted.gpg` en sleutels in
+  `/etc/apt/trusted.gpg.d` buiten de getolereerde lijst; APT-opties die verificatie
+  verzwakken of vertrouwen omleiden (`Acquire::AllowInsecureRepositories`,
+  `APT::Get::AllowUnauthenticated`, `Acquire::https::Verify-Peer "false"`,
+  `Dir::Etc::Trusted*`, `#include` e.d.).
+- Correctie (`apply`, alleen met de herstelinterface van #10): het officiële bestand
+  `/etc/apt/sources.list.d/ubuntu.sources` krijgt exact de gewenste inhoud (deb822,
+  HTTPS, `Signed-By`); ongeldige en dubbele officiële regels in andere bestanden worden
+  per regel/stanza uitgeschakeld (`# primous-uitgeschakeld:`), geldige regels blijven
+  staan; niet-getolereerde globale sleutels worden na een back-up verwijderd. Geen
+  automatische correctie (actie `manual`, kritiek) voor onveilige APT-opties,
+  ongeldige door Pro beheerde bestanden en niet te parsen bestanden. Goedgekeurde
+  deploymentbronnen worden nooit gewijzigd.
+- Deploymentbronnen: alleen via `deployment_sources` in het beleid, met HTTPS-URI's, een
+  eigen sleutelbestand onder `/etc/apt/keyrings` (nooit gedeeld met een andere bron of
+  met Ubuntu/Pro) en de sha256 van dat bestand.
+- Configuratie (#14, [PR #31](https://github.com/SpirosK13/Primous/pull/31)): de module
+  controleert `apt.https_only` (`true`), `apt.signature_verification` (`true`) en
+  `apt.unauthorized_ppas` (`false`) via `config_get` zodra die geladen is; afwijking is
+  een fout. Lokale goedkeuring van deploymentbronnen via `/etc/primous/bootstrap.json`
+  vereist een schema-uitbreiding door #14 **(M-APT9)**; tot dan alleen via Git.
+- Integratiestatus: `apply` meldt `not_implemented` zonder `backup_register` en
+  `atomic_write` (#10); `validate` meldt `not_implemented` zonder `lib/py/report.py`
+  (#11). Aanname **(A)**: `atomic_write` geeft het tijdelijke bestand als laatste
+  argument aan het validatiecommando.
+
 ## Validatie en eindstatus (eigenaar #23; herstart #24)
 
 - Iedere module registreert in `mod_<id>_validate` controles met
@@ -242,3 +301,31 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - **(M1)** Exitcode bij een afgewezen bevestiging: 0 behouden of een eigen code invoeren.
 - **(M2)** Veilige behandeling van dynamische (CDN-)bestemmingen in een default-deny-firewall.
 - **(M3)** Mappenstructuur `lib/`, `modules/` en `policy/` zoals hierboven.
+
+Pakketvertrouwen (#21); de huidige implementatie volgt steeds de voorzichtigste keuze:
+
+- **(M-APT1)** Alleen Canonical-hosts (`archive`, `security`, `esm`) of ook goedgekeurde
+  land- en cloudmirrors met geldig HTTPS. Nu: alleen Canonical-hosts; mirrors zoals
+  `nl.archive.ubuntu.com` worden uitgeschakeld.
+- **(M-APT2)** De door `ubuntu-keyring` geïnstalleerde sleutel
+  `ubuntu-keyring-2018-archive.gpg` in `/etc/apt/trusted.gpg.d` tolereren (verwijderen
+  komt bij een pakketupdate terug). Nu: alleen deze ene sleutel getolereerd, als gewoon
+  root-bestand; iedere andere globale sleutel is kritiek. Of 22.04 daarnaast
+  `ubuntu-keyring-2012-cdimage.gpg` installeert, is nog te testen op een VM (#25); tot
+  dan geldt die als kritiek (fail closed).
+- **(M-APT6)** Snap en Livepatch: nu buiten scope, geen bestemmingen in
+  `policy/network/apt.json`. Restrisico: snaps krijgen dan geen updates via de store.
+- **(M-APT8)** 26.04 zonder USG-bron: nu staat 26.04 niet in het pakketbronbeleid; de
+  module weigert in preflight (exitcode 2 van `apt_policy.py`), in lijn met B1.
+- **(M-APT9)** Lokale goedkeuring van deploymentbronnen in `/etc/primous/bootstrap.json`
+  (schema-uitbreiding door #14). Nu: alleen in Git.
+- **(M-APT10)** `-backports` en `-security` op `archive.ubuntu.com`: officieel maar
+  buiten de gewenste toestand. Nu: waarschuwing en drift; de correctie laat ze weg.
+- **(M-APT11)** Andere architecturen dan `amd64` (`ports.ubuntu.com`). Nu: niet
+  ondersteund (preflight weigert), geen `ports`-bestemming.
+- **(M-APT12)** Automatische correctie van onveilige APT-opties in bestanden van derden.
+  Nu: kritiek, alleen handmatig.
+- **(M-APT13)** Pro-diensten buiten `esm-infra`, `esm-apps` en `usg` (bijv. `fips`,
+  `cis`). Nu: niet goedgekeurd (kritiek).
+- **(M-APT-REQ)** Module-ID's voor `mod_apt_requires` (Pro/USG #7/#8, NTS #18). Nu leeg;
+  de orchestrator bepaalt de volgorde.

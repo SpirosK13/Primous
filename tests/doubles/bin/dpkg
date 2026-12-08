@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Testdubbel voor dpkg: alleen --print-architecture (moduletests #21).
+set -euo pipefail
+if [[ "${1:-}" == --print-architecture ]]; then
+    printf '%s\n' "${MOCK_DPKG_ARCH:-amd64}"
+    exit 0
+fi
+printf 'dpkg-testdubbel: niet ondersteund: %s\n' "$*" >&2
+exit 2

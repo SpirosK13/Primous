@@ -126,6 +126,29 @@ artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait
 `cis (fix)` op `main` is voor hardeningwijzigingen een voorwaarde voor een release (zie
 [Releasegate](#releasegate)).
 
+### Pakketvertrouwen (#21)
+
+> **Voorbereidende branch.** Deze tests staan op `feat/issue-21-apt`, nog niet op
+> `main`.
+
+`tests/apt.bats` (check `bats`) test `modules/apt.sh` volgens het modulecontract:
+`source` zonder bijwerkingen, preflight (release, architectuur, vergrendelde
+configuratie), het correctieplan, `apply` zonder herstelinterface (`not_implemented`,
+niets gewijzigd) en met een testdubbel van #10 (back-ups, correctie, herhaalde run
+zonder wijzigingen), en `validate` met en zonder rapportinterface van #11.
+`tests/py/test_apt_policy.py` (aangeroepen vanuit `tests/apt.bats`) test
+`lib/py/apt_policy.py` positief en negatief: HTTP, onveilige bronopties
+(`trusted=yes`, `allow-insecure`, `check-valid-until=no`), ontbrekende of ingesloten
+`Signed-By`, verkeerde of onveilige sleutelbestanden, PPA's en niet-goedgekeurde hosts,
+niet-toegestane suites en componenten, algemeen vertrouwde sleutels, onveilige
+APT-opties, Pro-bronnen, goedgekeurde deploymentbronnen met checksum, strikte
+beleids-JSON, endpointvalidatie en herhaalde correctie.
+
+De tests werken alleen op kopieën van `tests/fixtures/apt` in een tijdelijke map
+(`PRIMOUS_TEST_ROOT`); de APT-configuratie van de host wordt nooit gelezen of gewijzigd.
+Echte handtekeningcontrole door APT (ongeldige handtekening, echte ESM-bronnen) kan
+alleen op een VM worden getest; dat volgt met [#25](https://github.com/SpirosK13/Primous/issues/25).
+
 ### Acceptatie vóór een release
 
 Op een eigen machine eerst `--audit-only`, daarna met een snapshot de volledige run,
