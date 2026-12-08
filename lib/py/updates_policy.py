@@ -3,7 +3,7 @@
 
 Altijd uitvoeren met ``python3 -I``; alleen de standaardbibliotheek. Dit programma
 leest uitsluitend bestanden en schrijft alleen naar stdout/stderr: het wijzigt nooit
-APT- of systemd-configuratie. Wijzigingen voert ``modules/updates.sh`` uit via de
+APT- of systemd-configuratie. Wijzigingen voert ``modules/auto_updates.sh`` uit via de
 herstelinterface van #10.
 
 Beleid: ``<PRIMOUS_ROOT>/policy/unattended-upgrades.json`` (centraal, in Git). De
@@ -463,14 +463,14 @@ def cmd_audit(args):
     ctx = Context(args)
     findings = run_audit(ctx, args)
     ok = not any(f["severity"] == CRITICAL for f in findings)
-    emit({"schema_version": 1, "module": "updates", "release": ctx.release, "ok": ok, "findings": findings}, args.format)
+    emit({"schema_version": 1, "module": "auto_updates", "release": ctx.release, "ok": ok, "findings": findings}, args.format)
     return EXIT_OK if ok else EXIT_FINDING
 
 
 def cmd_drift(args):
     ctx = Context(args)
     drift = [f for f in audit_files(ctx) if f["drift"]]
-    emit({"schema_version": 1, "module": "updates", "drift": bool(drift), "findings": drift}, "json")
+    emit({"schema_version": 1, "module": "auto_updates", "drift": bool(drift), "findings": drift}, "json")
     return EXIT_FINDING if drift else EXIT_OK
 
 

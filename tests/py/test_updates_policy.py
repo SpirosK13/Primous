@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 TOOL = os.path.join(REPO, "lib", "py", "updates_policy.py")
 POLICY = os.path.join(REPO, "policy", "unattended-upgrades.json")
-NETWORK = os.path.join(REPO, "policy", "network", "updates.json")
+NETWORK = os.path.join(REPO, "policy", "network", "auto_updates.json")
 FIXTURES = os.path.join(REPO, "tests", "fixtures", "updates")
 APT_POLICY = os.path.join(FIXTURES, "apt-sources.json")
 

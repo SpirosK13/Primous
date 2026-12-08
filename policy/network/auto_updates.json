@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "module": "updates",
+  "module": "auto_updates",
   "destinations": [
     { "purpose": "Ubuntu-beveiligingsupdates (unattended-upgrades)", "protocol": "tcp", "port": 443,
       "hosts": ["security.ubuntu.com"], "dynamic": true },

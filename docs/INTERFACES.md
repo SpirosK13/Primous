@@ -264,11 +264,12 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 > (`not_implemented`).
 
 - Beleid in Git: `policy/unattended-upgrades.json` (origins per release, beheerde
-  bestanden, lockpad, timers). Netwerkbestemmingen: `policy/network/updates.json`
+  bestanden, lockpad, timers). Netwerkbestemmingen: `policy/network/auto_updates.json`
   (`security.ubuntu.com`, `esm.ubuntu.com`; `archive.ubuntu.com` omdat `apt-daily` de
   pakketlijsten van alle bronnen ververst).
-- Module `modules/updates.sh` volgens het modulecontract; `mod_updates_requires` geeft
-  `apt` (#21).
+- Module `modules/auto_updates.sh` (ketenstap `auto_updates`) volgens het modulecontract;
+  `mod_auto_updates_requires` geeft `apt_sources` (#21). Zolang `apt_sources` in de keten
+  `gepland` is, weigert `--module auto_updates` (vereiste module onbekend).
 - Beheerde bestanden (inhoud exact uit `lib/py/updates_policy.py`; afwijking is drift):
 
   | Bestand | Inhoud |
@@ -290,11 +291,11 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `audit [--dump BESTAND|-] [--apt-policy PAD]`, `drift` (driftinterface voor #12, zelfde
   vorm als bij #21) en `policy-check [--network PAD]`. Exitcodes: 0 conform, 1 kritieke
   bevinding of drift, 2 ongeldige invoer of niet-ondersteunde release.
-- Rapport (#11): iedere bevinding wordt een controle van module `updates` met het
+- Rapport (#11): iedere bevinding wordt een controle van module `auto_updates` met het
   bevinding-ID als controle-ID (`-` vervangen door `_`, bijv. `origin_not_allowed`); bij
   een conform systeem de kritieke controle `security_updates`.
 - Registratie bij #10: `managed-paths` geeft de vier beheerde bestanden; `apply`
-  registreert ieder bestand vóór het schrijven met `backup_register updates PAD`.
+  registreert ieder bestand vóór het schrijven met `backup_register auto_updates PAD`.
 - Configuratie (#14, [PR #31](https://github.com/SpirosK13/Primous/pull/31)):
   `updates.security_updates` (`true`), `updates.regular_updates` (`false`) en
   `updates.automatic_reboot` (`false`) worden via `config_get` gecontroleerd zodra die
@@ -304,6 +305,10 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `not_implemented` zonder `lib/py/report.py` (#11). Timers worden niet automatisch
   ingeschakeld. Firewallverversing vóór `apt-daily*.service` is een integratiepunt van
   #9.
+- Keten: `auto_updates` staat als `module` in `CHAIN` van `bootstrap.sh`. Zolang #10
+  ontbreekt of `unattended-upgrades` niet is geïnstalleerd, faalt een volledige run bij
+  deze stap (preflight of `apply`, fail closed volgens het modulecontract) in plaats van
+  `not_implemented` te melden en door te gaan zoals een `gepland`-fase **(M-UPD8)**.
 
 Beslispunten (#22); de huidige implementatie volgt steeds de voorzichtigste keuze:
 
@@ -312,8 +317,8 @@ Beslispunten (#22); de huidige implementatie volgt steeds de voorzichtigste keuz
   release-pocket nodig heeft, wordt overgeslagen tot de volgende volledige bootstrap.
 - **(M-APT5)** `ConditionACPower=true` van `apt-daily*.service`: Ubuntu-standaard
   behouden; op batterij wordt een ronde overgeslagen.
-- **(M-SUM1)** Eigen `policy/network/updates.json` in plaats van hergebruik van
-  `apt.json`. Nu: eigen bestand (deelverzameling van #21 plus `archive.ubuntu.com`).
+- **(M-SUM1)** Eigen `policy/network/auto_updates.json` in plaats van hergebruik van
+  `apt_sources.json`. Nu: eigen bestand (deelverzameling van #21 plus `archive.ubuntu.com`).
 - **(M-UPD1)** Herstartbehoefte na een automatische update (`/var/run/reboot-required`):
   unattended-upgrades herstart nooit; detectie en melding tussen bootstrap-uitvoeringen
   zijn eigendom van #24 en daar af te stemmen.
@@ -333,6 +338,11 @@ Beslispunten (#22); de huidige implementatie volgt steeds de voorzichtigste keuz
 - **(M-UPD7)** `site=` in `Origins-Pattern` is in unattended-upgrades upstream bewezen
   (commit `67e4294`); per Ubuntu-versie nog te testen op een VM (#25). Een onbekende
   sleutel laat unattended-upgrades falen (fail closed).
+- **(M-UPD8)** `auto_updates` als `module` in de keten vóór de integratie van #10 en de
+  installatie van `unattended-upgrades`. Nu: fail closed, de volledige run faalt (de
+  bestaande volledige-runtests van #7 slagen dan niet). Alternatieven: `gepland` houden
+  tot #10 er is, of een aparte `not_implemented`-terugmelding in de orchestrator
+  (wijziging van #7, besluit M5).
 
 ## Secrets (eigenaar per secret: #7 Pro-token, #19 wachtwoord, #20 LUKS)
 

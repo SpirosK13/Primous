@@ -138,7 +138,7 @@ eigen GitHub App), niet `github-actions[bot]`, die iedere workflow kan zijn.
 > **Voorbereidende branch.** Deze tests staan op `feat/issue-22-updates`, nog niet op
 > `main`.
 
-`tests/updates.bats` (check `bats`) test `modules/updates.sh` volgens het
+`tests/auto_updates.bats` (check `bats`) test `modules/auto_updates.sh` volgens het
 modulecontract: `source` zonder bijwerkingen, preflight (pakket, release, vergrendelde
 configuratie), plan, `apply` zonder herstelinterface (`not_implemented`, niets
 gewijzigd) en met een testdubbel van #10 (back-ups, `daemon-reload`, driftcorrectie,
@@ -146,7 +146,7 @@ herhaalde run zonder wijzigingen), `validate` met en zonder rapportinterface (#1
 pakketbronbeleid (#21), uitgeschakelde timers, en de lockcoördinatie: de
 `ExecCondition` van de systemd-drop-in wordt echt uitgevoerd met een vrije en een door
 `flock` bezette lock. `tests/py/test_updates_policy.py` (aangeroepen vanuit
-`tests/updates.bats`) test de effectieve configuratie met `apt-config dump`-fixtures:
+`tests/auto_updates.bats`) test de effectieve configuratie met `apt-config dump`-fixtures:
 de Ubuntu-standaardorigins (incl. release-pocket), reguliere en externe origins,
 automatische herstart, dagelijkse uitvoering, drift en strikte beleids-JSON. Als
 `/usr/bin/apt-config` aanwezig is, controleert een test met een tijdelijke

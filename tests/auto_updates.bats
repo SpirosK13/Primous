@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests voor modules/updates.sh en lib/py/updates_policy.py (issue #22).
+# Tests voor modules/auto_updates.sh en lib/py/updates_policy.py (issue #22).
 #
 # Alles draait in tijdelijke mappen (PRIMOUS_TEST_ROOT). apt-config, dpkg-query,
 # systemctl, report.py (#11) en de herstelinterface (#10) zijn testdubbels uit
@@ -11,7 +11,7 @@ setup() {
     export PRIMOUS_ROOT="$BATS_TEST_TMPDIR/primous"
     mkdir -p "$PRIMOUS_ROOT/lib/py" "$PRIMOUS_ROOT/modules"
     cp "$REPO/lib/py/updates_policy.py" "$PRIMOUS_ROOT/lib/py/"
-    cp "$REPO/modules/updates.sh" "$PRIMOUS_ROOT/modules/"
+    cp "$REPO/modules/auto_updates.sh" "$PRIMOUS_ROOT/modules/"
     cp -r "$REPO/policy" "$PRIMOUS_ROOT/policy"
     export PATH="$REPO/tests/doubles/bin:$PATH"
     export REPORT_LOG="$BATS_TEST_TMPDIR/report.log"
@@ -38,64 +38,64 @@ with_report() {
 
 run_mod() {
     run bash -c 'set -euo pipefail
-        source "$PRIMOUS_ROOT/modules/updates.sh"
+        source "$PRIMOUS_ROOT/modules/auto_updates.sh"
         if [[ -n "${WITH_BACKUP:-}" ]]; then source "$REPO/tests/doubles/backup.bash"; fi
         "$@"' _ "$@"
 }
 
 install_managed() {
-    WITH_BACKUP=1 run_mod mod_updates_apply
+    WITH_BACKUP=1 run_mod mod_auto_updates_apply
     [ "$status" -eq 0 ]
     : >"$BACKUP_LOG"
     : >"$MOCK_SYSTEMCTL_LOG"
 }
 
-@test "source heeft geen bijwerkingen; requires noemt de module apt" {
+@test "source heeft geen bijwerkingen; requires noemt de module apt_sources" {
     run bash -c 'set -euo pipefail
         before="$(declare -F)"
-        source "$PRIMOUS_ROOT/modules/updates.sh"
+        source "$PRIMOUS_ROOT/modules/auto_updates.sh"
         comm -13 <(printf "%s\n" "$before") <(declare -F) | awk "{print \$3}"'
     [ "$status" -eq 0 ]
     for fn in $output; do
-        [[ "$fn" == mod_updates_* ]]
+        [[ "$fn" == mod_auto_updates_* ]]
     done
-    [[ "$output" == *mod_updates_validate* ]]
-    run_mod mod_updates_requires
-    [ "$output" = apt ]
+    [[ "$output" == *mod_auto_updates_validate* ]]
+    run_mod mod_auto_updates_requires
+    [ "$output" = apt_sources ]
     [ ! -s "$MOCK_SYSTEMCTL_LOG" ]
 }
 
 @test "preflight slaagt op 24.04 en 22.04 met unattended-upgrades" {
-    run_mod mod_updates_preflight
+    run_mod mod_auto_updates_preflight
     [ "$status" -eq 0 ]
     printf 'ID=ubuntu\nVERSION_ID="22.04"\n' >"$PRIMOUS_TEST_ROOT/etc/os-release"
-    run_mod mod_updates_preflight
+    run_mod mod_auto_updates_preflight
     [ "$status" -eq 0 ]
 }
 
 @test "preflight weigert zonder pakket (not_implemented), op 26.04 en bij afgezwakte configuratie" {
-    MOCK_DPKG_STATUS="" run_mod mod_updates_preflight
+    MOCK_DPKG_STATUS="" run_mod mod_auto_updates_preflight
     [ "$status" -ne 0 ]
     [[ "$output" == *not_implemented* ]]
     printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$PRIMOUS_TEST_ROOT/etc/os-release"
-    run_mod mod_updates_preflight
+    run_mod mod_auto_updates_preflight
     [ "$status" -ne 0 ]
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$PRIMOUS_TEST_ROOT/etc/os-release"
     run bash -c 'set -euo pipefail
-        source "$PRIMOUS_ROOT/modules/updates.sh"
+        source "$PRIMOUS_ROOT/modules/auto_updates.sh"
         config_get() {
             case "$1" in
                 updates.security_updates | updates.automatic_reboot) printf -v "$2" true ;;
                 *) printf -v "$2" false ;;
             esac
         }
-        mod_updates_preflight'
+        mod_auto_updates_preflight'
     [ "$status" -ne 0 ]
     [[ "$output" == *"updates.automatic_reboot moet false zijn"* ]]
 }
 
 @test "plan toont de beheerde bestanden en wijzigt niets" {
-    run_mod mod_updates_plan
+    run_mod mod_auto_updates_plan
     [ "$status" -eq 0 ]
     [[ "$output" == *"write    /etc/apt/apt.conf.d/52primous-unattended-upgrades"* ]]
     [[ "$output" == *"write    /etc/systemd/system/apt-daily-upgrade.service.d/50-primous-lock.conf"* ]]
@@ -104,7 +104,7 @@ install_managed() {
 }
 
 @test "apply zonder herstelinterface (#10) meldt not_implemented en wijzigt niets" {
-    run_mod mod_updates_apply
+    run_mod mod_auto_updates_apply
     [ "$status" -eq 1 ]
     [[ "$output" == *not_implemented* ]]
     run diff -r "$REPO/tests/fixtures/updates/ubuntu-default" "$PRIMOUS_TEST_ROOT"
@@ -112,9 +112,9 @@ install_managed() {
 }
 
 @test "apply schrijft met back-ups, herlaadt systemd en een herhaalde run wijzigt niets" {
-    WITH_BACKUP=1 run_mod mod_updates_apply
+    WITH_BACKUP=1 run_mod mod_auto_updates_apply
     [ "$status" -eq 0 ]
-    grep -q "^backup updates $PRIMOUS_TEST_ROOT/etc/apt/apt.conf.d/52primous-unattended-upgrades$" "$BACKUP_LOG"
+    grep -q "^backup auto_updates $PRIMOUS_TEST_ROOT/etc/apt/apt.conf.d/52primous-unattended-upgrades$" "$BACKUP_LOG"
     grep -q "^write $PRIMOUS_TEST_ROOT/etc/systemd/system/apt-daily.service.d/50-primous-lock.conf$" "$BACKUP_LOG"
     grep -q '^daemon-reload$' "$MOCK_SYSTEMCTL_LOG"
     grep -q 'Automatic-Reboot "false"' "$PRIMOUS_TEST_ROOT/etc/apt/apt.conf.d/52primous-unattended-upgrades"
@@ -124,7 +124,7 @@ install_managed() {
     [ "$status" -eq 0 ]
     : >"$BACKUP_LOG"
     : >"$MOCK_SYSTEMCTL_LOG"
-    WITH_BACKUP=1 run_mod mod_updates_apply
+    WITH_BACKUP=1 run_mod mod_auto_updates_apply
     [ "$status" -eq 0 ]
     [ ! -s "$BACKUP_LOG" ]
     [ ! -s "$MOCK_SYSTEMCTL_LOG" ]
@@ -133,7 +133,7 @@ install_managed() {
 @test "apply corrigeert drift in een beheerd bestand" {
     install_managed
     printf 'Unattended-Upgrade::Automatic-Reboot "true";\n' >>"$PRIMOUS_TEST_ROOT/etc/apt/apt.conf.d/52primous-unattended-upgrades"
-    WITH_BACKUP=1 run_mod mod_updates_apply
+    WITH_BACKUP=1 run_mod mod_auto_updates_apply
     [ "$status" -eq 0 ]
     run grep -c 'Automatic-Reboot "true"' "$PRIMOUS_TEST_ROOT/etc/apt/apt.conf.d/52primous-unattended-upgrades"
     [ "$output" = 0 ]
@@ -143,7 +143,7 @@ install_managed() {
 @test "validate zonder rapportinterface (#11) meldt not_implemented" {
     install_managed
     with_apt_policy
-    run_mod mod_updates_validate
+    run_mod mod_auto_updates_validate
     [ "$status" -eq 1 ]
     [[ "$output" == *not_implemented* ]]
 }
@@ -152,7 +152,7 @@ install_managed() {
     install_managed
     with_report
     rm -f "$PRIMOUS_ROOT/policy/apt-sources.json"
-    run_mod mod_updates_validate
+    run_mod mod_auto_updates_validate
     [ "$status" -eq 1 ]
     grep -q -e $'--id\tapt_policy_missing\t--severity\tcritical\t--fail' "$REPORT_LOG"
 }
@@ -161,24 +161,24 @@ install_managed() {
     install_managed
     with_apt_policy
     with_report
-    run_mod mod_updates_validate
+    run_mod mod_auto_updates_validate
     [ "$status" -eq 0 ]
-    grep -q $'^check\t--module\tupdates\t--id\tsecurity_updates\t--severity\tcritical\t--ok' "$REPORT_LOG"
+    grep -q $'^check\t--module\tauto_updates\t--id\tsecurity_updates\t--severity\tcritical\t--ok' "$REPORT_LOG"
 }
 
 @test "validate weigert de Ubuntu-standaardorigins, uitgeschakelde timers en ontbrekend pakket" {
     install_managed
     with_apt_policy
     with_report
-    MOCK_APT_CONFIG_DUMP="$REPO/tests/fixtures/updates/dump-ubuntu-default.txt" run_mod mod_updates_validate
+    MOCK_APT_CONFIG_DUMP="$REPO/tests/fixtures/updates/dump-ubuntu-default.txt" run_mod mod_auto_updates_validate
     [ "$status" -eq 1 ]
     grep -q -e $'--id\torigin_not_allowed' "$REPORT_LOG"
     : >"$REPORT_LOG"
-    MOCK_TIMER_STATE=disabled run_mod mod_updates_validate
+    MOCK_TIMER_STATE=disabled run_mod mod_auto_updates_validate
     [ "$status" -eq 1 ]
     grep -q -e $'--id\ttimer_disabled' "$REPORT_LOG"
     : >"$REPORT_LOG"
-    MOCK_DPKG_STATUS="" run_mod mod_updates_validate
+    MOCK_DPKG_STATUS="" run_mod mod_auto_updates_validate
     [ "$status" -eq 1 ]
     grep -q -e $'--id\tpackage_missing' "$REPORT_LOG"
     run grep -c 'security_updates' "$REPORT_LOG"
