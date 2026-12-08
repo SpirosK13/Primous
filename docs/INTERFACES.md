@@ -230,6 +230,11 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 > niet beschikbaar op `main`. Ontwerp, providerverificatie en beslispunten:
 > [DNS.md](DNS.md).
 
+- In `CHAIN` van `bootstrap.sh` is `dns` van type `module` (`modules/dns.sh`). Zolang
+  beslispunt M-DNS1 open is en de interfaces van #10, #11 en #14 ontbreken, faalt de
+  module gesloten (`not_implemented`, niet-nul); een volledige run stopt dan bij `dns`. De
+  preflight weigert (alleen lezen) als `/etc/resolv.conf` niet naar de stub van
+  systemd-resolved verwijst.
 - `lib/dns.sh` (laden met `source`, zonder bijwerkingen):
 
   | Functie | Contract |

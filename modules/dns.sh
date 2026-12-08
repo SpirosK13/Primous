@@ -37,7 +37,7 @@ mod_dns_preflight() {
     done
     local resolv
     resolv="$(dns__path /etc/resolv.conf)"
-    if [[ ! -L "$resolv" || "$(readlink -- "$resolv")" != *"/systemd/resolve/stub-resolv.conf" ]]; then
+    if [[ ! -L "$resolv" || "$(realpath -m -- "$resolv")" != *"/systemd/resolve/stub-resolv.conf" ]]; then
         dns__log ERROR "resolv.conf verwijst niet naar de stub van systemd-resolved; Primous overschrijft resolv.conf niet"
         rc=1
     fi

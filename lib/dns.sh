@@ -29,6 +29,12 @@ DNS_STUB_RESOLV=/run/systemd/resolve/stub-resolv.conf
 DNS_STATE_FILE=/var/lib/primous/dns/state.json
 
 dns__path() {
+    # Binnen bootstrap.sh core_path van #7 (gevalideerde testcontext); daarbuiten (losse
+    # unittests en de health-check) hetzelfde gedrag op basis van PRIMOUS_TEST_ROOT.
+    if declare -F core_path >/dev/null; then
+        printf '%s' "$(core_path "$1")"
+        return
+    fi
     printf '%s%s' "${PRIMOUS_TEST_ROOT:-}" "$1"
 }
 
@@ -266,7 +272,7 @@ dns_initial_validate() {
         rc=1
     fi
     file="$(dns__path /etc/resolv.conf)"
-    if [[ -L "$file" && "$(readlink -- "$file")" == *"${DNS_STUB_RESOLV#/run}" ]]; then
+    if [[ -L "$file" && "$(realpath -m -- "$file")" == *"${DNS_STUB_RESOLV#/run}" ]]; then
         dns__check critical dns.resolv_conf ok "resolv.conf verwijst naar de stub van resolved"
     else
         dns__check critical dns.resolv_conf fail "resolv.conf verwijst niet naar $DNS_STUB_RESOLV"

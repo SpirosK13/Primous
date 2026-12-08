@@ -57,7 +57,7 @@ readonly CHAIN=(
     "cis_baseline  gepland #8  full"
     "locale        gepland #15 full"
     "fqdn          gepland #16 full"
-    "dns           gepland #17 full"
+    "dns           module  #17 full"
     "nts           gepland #18 full"
     "apt_sources   gepland #21 full"
     "auto_updates  gepland #22 full"

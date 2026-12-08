@@ -52,6 +52,8 @@ RULES
     cp "$ETC/inet-filter.rules" "$MOCK_STATE/ruleset"
     unset PRIMOUS_TEST_TTY SUDO_UID SUDO_USER
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$OS_RELEASE"
+    # Standaard op Ubuntu: resolv.conf verwijst naar de stub van systemd-resolved (#17).
+    ln -s ../run/systemd/resolve/stub-resolv.conf "$ETC/resolv.conf"
 }
 
 # Draait bootstrap.sh zonder terminal (stdin = /dev/null).
