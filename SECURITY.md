@@ -49,6 +49,20 @@ behandeld.
 - **Fail closed.** Bij twijfel stopt een script met een fout in plaats van een onveilige
   fallback te gebruiken.
 
+## Logs en rapporten
+
+> **Voorbereid, nog niet op `main`.** Zie [#11](https://github.com/SpirosK13/Primous/issues/11)
+> en [docs/INTERFACES.md](docs/INTERFACES.md#logging-eigenaar-11).
+
+- Logs en JSON-rapporten zijn uitsluitend voor root (mappen `0700`, bestanden `0600`) en
+  horen niet in publieke CI-artifacts.
+- Secrets worden nooit gelogd, ook niet via de uitvoer van subprocessen: iedere ingelezen
+  secret wordt bij de logredactie geregistreerd. De redactie is een tweede verdedigingslinie;
+  geef secrets daarom altijd via stdin of een bestandsdescriptor door, nooit als argument of
+  omgevingsvariabele, en gebruik geen `set -x` in code die secrets verwerkt.
+- Het rapport bevat geen DNS-queries, wachtwoorden, passphrases, tokens of LUKS-headerdata;
+  het schema weigert zulke velden.
+
 ## Bekende grenzen van de huidige versie
 
 - `usg fix` heeft geen automatische 'ongedaan maken'; maak vooraf een back-up of snapshot.

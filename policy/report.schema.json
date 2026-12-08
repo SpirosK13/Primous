@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SpirosK13/Primous/blob/main/policy/report.schema.json",
+  "title": "Primous-uitvoeringsrapport",
+  "description": "JSON-rapport van één Primous-uitvoering (schema-eigenaar: issue #11). Structuur en validatie zijn van #11; de inhoud van sections.<module> is van de eigenaar-module; de eindstatus wordt uitsluitend door #23 (validated/failed) en #24 (reboot_required) gezet. Aanvullende regels die JSON Schema niet kan uitdrukken staan in lib/py/report.py (semantische controles) en docs/INTERFACES.md.",
+  "$comment": "Alleen de subset van JSON Schema 2020-12 die lib/py/report.py ondersteunt: type, enum, const, properties, required, additionalProperties, patternProperties, items, minItems, maxItems, minLength, maxLength, pattern, minimum, maximum en lokale $ref. Een onbekend sleutelwoord is een fout. Velden toevoegen aan een sectie is compatibel; velden verwijderen of betekenis wijzigen verhoogt schema_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "primous_version",
+    "mode",
+    "module",
+    "os",
+    "started_at",
+    "finished_at",
+    "duration_seconds",
+    "clock",
+    "status",
+    "status_reason",
+    "steps",
+    "checks",
+    "recovery",
+    "reboot",
+    "sections"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "$ref": "#/$defs/run_id" },
+    "primous_version": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+~_-]{0,63}$"
+    },
+    "mode": {
+      "description": "full, module (--module ID) of audit-only; null alleen in een noodrapport.",
+      "enum": ["full", "module", "audit-only", null]
+    },
+    "module": {
+      "description": "Module-ID bij mode=module, anders null.",
+      "type": ["string", "null"],
+      "pattern": "^[a-z0-9_]{1,64}$"
+    },
+    "os": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version_id"],
+      "properties": {
+        "id": { "type": ["string", "null"], "pattern": "^[0-9A-Za-z._-]{1,32}$" },
+        "version_id": { "type": ["string", "null"], "pattern": "^[0-9A-Za-z._-]{1,32}$" }
+      }
+    },
+    "started_at": { "$ref": "#/$defs/timestamp_or_null" },
+    "finished_at": { "$ref": "#/$defs/timestamp_or_null" },
+    "duration_seconds": {
+      "description": "Hele seconden; bij voorkeur gemeten met de monotone klok (zie clock.duration_source).",
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "clock": { "$ref": "#/$defs/clock" },
+    "status": {
+      "description": "Eindrapport: validated, reboot_required of failed. running en completed komen alleen in het werkbestand voor.",
+      "enum": ["validated", "reboot_required", "failed", "running", "completed"]
+    },
+    "status_reason": { "$ref": "#/$defs/text_or_null" },
+    "steps": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "$ref": "#/$defs/check" }
+    },
+    "recovery": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": { "$ref": "#/$defs/recovery" }
+    },
+    "reboot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "reasons"],
+      "properties": {
+        "required": {
+          "description": "null = onbekend (alleen in een noodrapport).",
+          "type": ["boolean", "null"]
+        },
+        "reasons": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "sections": {
+      "description": "Uitbreidingspunt: één object per module-ID. Bekende secties hebben hieronder een (voorlopige) definitie; een nieuwe module mag een sectie toevoegen zonder schemawijziging.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9_]{1,64}$": { "type": "object" }
+      },
+      "properties": {
+        "cis": { "$ref": "#/$defs/section_cis" },
+        "firewall": { "$ref": "#/$defs/section_generic" },
+        "fqdn": { "$ref": "#/$defs/section_generic" },
+        "locale": { "$ref": "#/$defs/section_generic" },
+        "dns": { "$ref": "#/$defs/section_dns" },
+        "nts": { "$ref": "#/$defs/section_generic" },
+        "apt": { "$ref": "#/$defs/section_generic" },
+        "updates": { "$ref": "#/$defs/section_generic" },
+        "system": { "$ref": "#/$defs/section_generic" },
+        "password": { "$ref": "#/$defs/section_result_only" },
+        "luks": { "$ref": "#/$defs/section_result_only" },
+        "revalidation": { "$ref": "#/$defs/section_generic" }
+      }
+    }
+  },
+  "$defs": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
+    },
+    "timestamp": {
+      "description": "UTC ISO 8601 in hele seconden.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "timestamp_or_null": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "module_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,64}$"
+    },
+    "text": { "type": "string", "maxLength": 4096 },
+    "text_or_null": { "type": ["string", "null"], "maxLength": 4096 },
+    "clock_trust": {
+      "description": "B5 (bepaling: #18): unconfirmed = niet bevestigd, manual = interactief handmatig gecorrigeerd, nts = NTS-gesynchroniseerd.",
+      "enum": ["unconfirmed", "manual", "nts"]
+    },
+    "clock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trust_at_start", "trust", "changes", "duration_source"],
+      "properties": {
+        "trust_at_start": { "$ref": "#/$defs/clock_trust" },
+        "trust": { "$ref": "#/$defs/clock_trust" },
+        "changes": {
+          "description": "Klokcorrecties en wijzigingen van het vertrouwen, in volgorde. Tijdstempels vóór de eerste wijziging naar nts zijn niet bevestigd.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at", "trust", "offset_seconds", "detail"],
+            "properties": {
+              "at": { "$ref": "#/$defs/timestamp" },
+              "trust": { "$ref": "#/$defs/clock_trust" },
+              "offset_seconds": {
+                "description": "Gemeten correctie in hele seconden, of null als die niet betrouwbaar bekend is.",
+                "type": ["integer", "null"]
+              },
+              "detail": { "$ref": "#/$defs/text_or_null" }
+            }
+          }
+        },
+        "duration_source": {
+          "description": "monotonic: duur gemeten met de monotone klok (ongevoelig voor klokcorrecties); wall_clock: verschil van tijdstempels; null: onbekend.",
+          "enum": ["monotonic", "wall_clock", null]
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "started_at", "finished_at", "message"],
+      "properties": {
+        "id": { "$ref": "#/$defs/module_id" },
+        "status": {
+          "description": "running alleen in het werkbestand.",
+          "enum": ["ok", "warning", "failed", "skipped", "not_run", "not_implemented", "running"]
+        },
+        "started_at": { "$ref": "#/$defs/timestamp_or_null" },
+        "finished_at": { "$ref": "#/$defs/timestamp_or_null" },
+        "message": { "$ref": "#/$defs/text_or_null" }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "id", "severity", "ok", "detail", "at"],
+      "properties": {
+        "module": { "$ref": "#/$defs/module_id" },
+        "id": { "$ref": "#/$defs/module_id" },
+        "severity": {
+          "description": "critical blokkeert validated/reboot_required; warning (bijv. geldige CIS-afwijkingen) nooit.",
+          "enum": ["critical", "warning"]
+        },
+        "ok": { "type": "boolean" },
+        "detail": { "$ref": "#/$defs/text_or_null" },
+        "at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "action", "result", "detail", "at"],
+      "properties": {
+        "module": { "$ref": "#/$defs/module_id" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "result": { "enum": ["ok", "failed"] },
+        "detail": { "$ref": "#/$defs/text_or_null" },
+        "at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "section_generic": {
+      "description": "Inhoud bepaald door de eigenaar-module (zie docs/INTERFACES.md).",
+      "type": "object"
+    },
+    "section_cis": {
+      "description": "Eigenaar inhoud: #8. Baseline-, eind- en post-reboot-audit, verschil en verwijzing naar het USG-rapport.",
+      "type": "object",
+      "properties": {
+        "baseline": { "type": ["object", "null"] },
+        "final": { "type": ["object", "null"] },
+        "post_reboot": { "type": ["object", "null"] },
+        "diff": { "type": ["object", "null"] },
+        "report_ref": { "type": ["string", "null"], "maxLength": 4096 }
+      }
+    },
+    "section_dns": {
+      "description": "Eigenaar inhoud: #17. B6: uitsluitend providerstatus en wisselingen, nooit DNS-queries of queryhistorie; daarom geen vrije velden.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["ok", "degraded", "failed", "not_implemented"] },
+        "provider": { "type": ["string", "null"], "maxLength": 256 },
+        "fallback_active": { "type": "boolean" },
+        "dot": { "type": ["boolean", "null"] },
+        "dnssec": { "type": ["boolean", "null"] },
+        "changes": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at", "from", "to"],
+            "properties": {
+              "at": { "$ref": "#/$defs/timestamp" },
+              "from": { "type": ["string", "null"], "maxLength": 256 },
+              "to": { "type": ["string", "null"], "maxLength": 256 },
+              "reason": { "type": ["string", "null"], "maxLength": 1024 }
+            }
+          }
+        }
+      }
+    },
+    "section_result_only": {
+      "description": "Eigenaar inhoud: #19 (password) en #20 (luks). Uitsluitend het resultaat; nooit wachtwoorden, passphrases, inhoud van secretbestanden of LUKS-headerdata.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested", "result"],
+      "properties": {
+        "requested": { "type": "boolean" },
+        "result": { "enum": ["changed", "unchanged", "failed", "skipped", "not_implemented"] },
+        "detail": { "type": ["string", "null"], "maxLength": 1024 }
+      }
+    }
+  }
+}
