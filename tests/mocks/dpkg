@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
-# Nep-'dpkg' voor de unittests. Toestand: dpkg_audit (inhoud = uitvoer van --audit).
+# Nep-'dpkg' voor de unittests. Toestand: dpkg_audit (inhoud = uitvoer van --audit),
+# arch (inhoud = uitvoer van --print-architecture, standaard amd64).
 printf 'dpkg %s\n' "$*" >>"$MOCK_LOG"
 if [[ "${1:-}" == "--audit" ]]; then
     [[ -f "$MOCK_STATE/dpkg_audit" ]] && cat "$MOCK_STATE/dpkg_audit"
+    exit 0
+fi
+if [[ "${1:-}" == "--print-architecture" ]]; then
+    if [[ -f "$MOCK_STATE/arch" ]]; then
+        cat "$MOCK_STATE/arch"
+    else
+        echo amd64
+    fi
     exit 0
 fi
 echo "nep-dpkg: onbekend: $*" >&2

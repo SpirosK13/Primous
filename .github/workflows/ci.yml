@@ -75,6 +75,19 @@ jobs:
             > "$RUNNER_TEMP/ruleset.txt"
           cat "$RUNNER_TEMP/ruleset.txt"
           tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"
+      - name: Strikte firewall genereren uit het testbeleid, laden met echte nftables en CIS-controles
+        # Generator lib/py/firewall.py (#9) met tests/fixtures/network; ook in een aparte
+        # netwerk-namespace, tweemaal geladen (alleen de eigen tabel wordt vervangen).
+        run: |
+          printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$RUNNER_TEMP/os-release"
+          python3 -I lib/py/firewall.py render --policy-dir tests/fixtures/network/policy \
+            --passwd tests/fixtures/network/passwd --os-release "$RUNNER_TEMP/os-release" --arch amd64 \
+            > "$RUNNER_TEMP/primous.nft"
+          sudo unshare --net sh -c "nft -c -f '$RUNNER_TEMP/primous.nft' && nft -f '$RUNNER_TEMP/primous.nft' && nft -f '$RUNNER_TEMP/primous.nft' && nft list ruleset" \
+            > "$RUNNER_TEMP/strict.txt"
+          cat "$RUNNER_TEMP/strict.txt"
+          tests/check-nft-cis.sh "$RUNNER_TEMP/strict.txt"
+          test "$(grep -c 'policy drop' "$RUNNER_TEMP/strict.txt")" -eq 3
       - name: --help, --version en --list-modules zonder root
         run: |
           ./bootstrap.sh --help
