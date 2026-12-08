@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "provisional": true,
+  "disk": {
+    "/": { "critical_min_free_mib": 2048, "warning_min_free_mib": 4096 },
+    "/var": { "critical_min_free_mib": 4096, "warning_min_free_mib": 8192 },
+    "/boot": { "critical_min_free_mib": 300, "warning_min_free_mib": 500 }
+  },
+  "essential_services": {
+    "22.04": [
+      "apparmor.service",
+      "dbus.service",
+      "systemd-journald.service",
+      "systemd-logind.service",
+      "systemd-udevd.service"
+    ],
+    "24.04": [
+      "apparmor.service",
+      "dbus.service",
+      "systemd-journald.service",
+      "systemd-logind.service",
+      "systemd-udevd.service"
+    ]
+  },
+  "conflicting_services": [
+    "firewalld.service",
+    "ntp.service",
+    "ntpsec.service",
+    "openntpd.service",
+    "systemd-timesyncd.service",
+    "ufw.service"
+  ],
+  "allowed_listeners": [
+    { "protocol": "tcp", "port": 53, "scope": "loopback", "purpose": "lokale DNS-stub (#17)" },
+    { "protocol": "udp", "port": 53, "scope": "loopback", "purpose": "lokale DNS-stub (#17)" },
+    { "protocol": "udp", "port": 323, "scope": "loopback", "purpose": "chronyc-beheer (#18)" },
+    { "protocol": "tcp", "port": 631, "scope": "loopback", "purpose": "lokale printservice (CUPS)" },
+    { "protocol": "udp", "port": 68, "scope": "any", "purpose": "DHCPv4-client" },
+    { "protocol": "udp", "port": 546, "scope": "any", "purpose": "DHCPv6-client" }
+  ],
+  "timeouts": {
+    "module_validate_seconds": 120,
+    "command_seconds": 30,
+    "recheck_max_age_seconds": 900
+  },
+  "criteria": [
+    { "id": "pro_usg", "description": "Ubuntu Pro gekoppeld en USG beschikbaar", "modules": ["pro", "usg"], "sources": [] },
+    { "id": "hardening", "description": "CIS-hardening (usg fix) geslaagd", "modules": ["cis"], "sources": [] },
+    { "id": "cis_audit", "description": "Volledige CIS-audit en vergelijking baseline en eind (#8)", "modules": ["cis_baseline", "cis_audit"], "sources": ["cis"] },
+    { "id": "locale", "description": "Gewenste locale, tijdzone en toetsenbord", "modules": ["locale"], "sources": [] },
+    { "id": "fqdn", "description": "Juiste FQDN", "modules": ["fqdn"], "sources": [] },
+    { "id": "dns", "description": "DNS met verplichte DoT en DNSSEC", "modules": ["dns"], "sources": [] },
+    { "id": "nts", "description": "Voldoende betrouwbare NTS-synchronisatie", "modules": ["netprep", "nts"], "sources": [] },
+    { "id": "firewall", "description": "Actief firewallbeleid en noodzakelijke connectiviteit", "modules": ["firewall"], "sources": [] },
+    { "id": "packages", "description": "Pakketbronbeleid en consistente APT-status", "modules": ["packages", "apt_sources"], "sources": [] },
+    { "id": "security_updates", "description": "Juist beleid voor automatische beveiligingsupdates", "modules": ["auto_updates"], "sources": [] },
+    { "id": "disk_space", "description": "Voldoende schijfruimte voor noodzakelijke werkzaamheden", "modules": [], "sources": ["disk"] },
+    { "id": "essential_services", "description": "Essentiële systeemdiensten actief", "modules": [], "sources": ["services"] },
+    { "id": "password", "description": "Gevraagde wachtwoordwijziging geslaagd", "modules": ["password"], "sources": [] }
+  ]
+}

@@ -550,7 +550,7 @@ teardown() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"not_implemented (gepland): config (#14) backup (#10) netprep (#18)"* ]]
     [[ "$output" == *"geldt niet als gevalideerde bootstrap"* ]]
-    [[ "$output" == *"Geslaagd: preflight pro packages usg cis firewall cis_audit reboot"* ]]
+    [[ "$output" == *"Geslaagd: preflight pro packages usg cis firewall cis_audit validation reboot"* ]]
     [[ "$output" != *"validated"* ]]
 }
 

@@ -82,6 +82,9 @@ jobs:
           ./bootstrap.sh --list-modules
       - name: Preflight (alleen lezen) op een ondersteunde versie
         run: sudo ./bootstrap.sh --module preflight </dev/null
+      - name: Inventaris van diensten, poorten en schijfruimte (#23, alleen lezen)
+        # Toetst het inlezen van echte systemctl-, ss- en df-uitvoer; oordeelt niet.
+        run: python3 -I lib/py/validation.py inventory --policy policy/validation.json
       - name: Volledige apt-route (--module packages)
         run: sudo ./bootstrap.sh --module packages --yes </dev/null
       - name: Tweede run moet ook slagen (idempotent)

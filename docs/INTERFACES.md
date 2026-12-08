@@ -255,6 +255,95 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `/var/lib/primous/pending-revalidation` en voert die uit via een systemd-oneshot-dienst;
   die gebruikt dezelfde `validate`-functies en de lock `primous`.
 
+Verfijning door #23 (voorbereid op de branch van
+[#23](https://github.com/SpirosK13/Primous/issues/23), gestapeld op die van #7; niet
+beschikbaar op `main`). Ontwerp en onderbouwing:
+[ARCHITECTURE.md](ARCHITECTURE.md#eindvalidatie-23).
+
+- **Plaats in de keten.** `validation` is een `module` (eigenaar #23, modus `full`) na
+  `cis_audit` en vóór `report` en `reboot`. `apply` en `plan` doen niets (de eindvalidatie
+  wijzigt het systeem niet, dus ook geen bevestiging bij `--module validation`);
+  `preflight` weigert een ongeldig `policy/validation.json` (exitcode 3); de beoordeling
+  zit in `validate`, zodat de hervalidatie van #24 (die alleen `validate` aanroept)
+  dezelfde route gebruikt.
+- **Actuele hercontrole (orchestrator).** Vlak vóór `validation` voert `bootstrap.sh`
+  (`chain_recheck`) de `validate` van iedere eerdere fase met modus `full` opnieuw uit,
+  ook bij `--module validation` (dan worden de modules daarvoor geladen). Iedere `validate`
+  draait als afzonderlijk proces in een eigen procesgroep, met stdin `/dev/null`, en
+  wordt na `timeouts.module_validate_seconds` met de hele procesgroep afgebroken. De
+  uitkomst staat in de globale array `CHAIN_RECHECK`, één regel
+  `ID TYPE EIGENAAR RESULTAAT` per fase, met `RESULTAAT` `ok`, `failed`, `timeout`,
+  `not_implemented` (geplande fase) of `missing` (modulebestand ontbreekt). Modules roepen
+  elkaar dus nooit rechtstreeks aan. **Rebasepunt #24:** de lus van `--revalidate` vult
+  `CHAIN_RECHECK` op dezelfde manier vóór `mod_validation_validate`; zonder die regels is de
+  hercontrole onvolledig en dus kritiek.
+- **Beleid** `policy/validation.json` (`"provisional": true`; lezer
+  `lib/py/validation.py policy|timeout`): `disk` (per pad `critical_min_free_mib` en
+  `warning_min_free_mib`), `essential_services` per ondersteunde Ubuntu-versie,
+  `conflicting_services`, `allowed_listeners` (`protocol`, `port`, `scope` `loopback` of
+  `any`, `purpose`), `timeouts` (`module_validate_seconds`, `command_seconds`,
+  `recheck_max_age_seconds`) en `criteria` (`id`, `description`, `modules` uit de keten,
+  `sources` uit `cis`, `disk`, `services`). Strikt gelezen zoals `policy.py`. Verhuizing naar
+  `limits`/`timeouts` van `policy/defaults.json` zodra #14 er is: **(M23-2)**.
+- **Beoordeling** (`lib/py/validation.py evaluate`, alleen lezen behalve het
+  resultaatbestand). Kritiek (`severity: critical`):
+  - iedere fase van de hercontrole die niet `ok` is (`chain_<id>`), een onvolledige of
+    afwijkende hercontrole (`recheck_complete`);
+  - ieder criterium uit het beleid (`criterion_<id>`) waarvan een module niet `ok` is, een
+    module niet in de keten staat of een bron niet in orde is;
+  - de CIS-uitkomst van #8 (`$PRIMOUS_STATE_DIR/cis/<run-id>/section.json`): ontbrekend
+    (`cis_section`), fase `final` (bij hervalidatie `post-reboot`) niet volledig of met een
+    ander profiel of tailoring (`cis_audit_complete`), vergelijking `baseline`→`final`
+    (resp. `final`→`post-reboot`) ontbrekend (`cis_compared`);
+  - het werkrapport (#11): onleesbaar of ontbrekend (`report_interface`) en iedere
+    mislukte kritieke controle van een andere module (`module_checks`);
+  - onvolledige inventaris (`inventory`), een essentiële dienst die niet `active` is
+    (`essential_services`) en schijfruimte onder `critical_min_free_mib` of onbekend
+    (`disk_space`).
+
+  Waarschuwing (blokkeert nooit): geldige CIS-afwijkingen (`cis_deviations`), regressies
+  (`cis_regressions`, M8-6) en onzekere regels (`cis_uncertain`), mislukte
+  waarschuwingscontroles van modules (`module_warnings`, bijv. goedgekeurde DNS-fallback
+  #17, NTS-providerverlies met voldoende bronnen #18), overige mislukte diensten
+  (`failed_services`), conflicterende diensten (`conflicting_services`; nooit
+  uitgeschakeld), onverwachte luisterende poorten (`unexpected_ports`) en beperkte maar
+  voldoende ruimte (`disk_space_margin`). De controles van modules worden niet herhaald:
+  #23 gebruikt hun `validate`-uitkomst en hun rapportcontroles.
+- **Categorie.** Een mislukte kritieke controle heeft categorie `failed` of
+  `not_implemented` (geplande fase, ontbrekende CIS-uitkomst of rapportinterface). Beide
+  blokkeren `validated`. Exitcode van `evaluate`: 0 geen kritieke fout, 10 uitsluitend
+  `not_implemented`, 1 kritieke fout, 2 verkeerd gebruik. `mod_validation_validate` geeft
+  bij 10 nul terug (de run faalt dan niet, zoals bij M5; uitkomst blijft `failed`)
+  **(M23-1)** en bij 1 niet-nul (exitcode 1).
+- **Uitkomst** (`outcome`): bij `mode=full` `validated` (geen kritieke fout en
+  `reboot.required=false` in het werkrapport), `reboot_pending` (in orde, maar herstart
+  nodig; de status `reboot_required` zet #24) of `failed`; bij de hervalidatie
+  `validated` of `failed`; bij `--module validation` `recheck_passed` of `failed` (nooit
+  `validated`).
+- **Resultaat** `$PRIMOUS_STATE_DIR/runs/<run-id>/validation.json` (map `0700`, bestand
+  `0600`, atomair): `schema_version` 1, `run_id`, `mode`, `generated_at`, `boot_id`,
+  `ubuntu_version`, `policy_provisional`, `outcome`, `ready_for_deployment`, `counts`,
+  `criteria[]`, `chain[]`, `checks[]` (`id`, `severity`, `ok`, `category`, `detail`) en
+  `system` (inventaris). Geen secrets; detailteksten bevatten alleen namen, aantallen en
+  uitslagen.
+- **Rapport (rebasepunt #11).** Als `lib/py/report.py` en het werkbestand bestaan:
+  `report.py check --module validation` per controle, `report.py section --module system`
+  (`services` met `active`, `enabled`, `failed` en `counts`; `listeners[]` met
+  `protocol`, `address`, `port`, `loopback`, `process`, `expected`; `disk[]`;
+  `complete`, `errors`) en `--module validation` (uitkomst, criteria, hercontrole), en bij
+  `mode=full` `report.py status validated`, `completed` (bij `reboot_pending`) of `failed`.
+  Weigert `report.py` iets, dan geeft `validate` niet-nul (fail closed). Zonder
+  `report.py` meldt de module dat de status niet is vastgelegd (`not_implemented`). Bij
+  de hervalidatie zet #23 geen rapportstatus; #24 gebruikt de uitkomst (M24-9).
+- **Deploymentpoort.** `python3 -I lib/py/validation.py ready --policy
+  policy/validation.json --report <eindrapport> --recheck <validation.json>`: exitcode 0
+  alleen als het eindrapport `validated` is (`mode=full`, `reboot.required=false`,
+  afgerond) én de hercontrole geen kritieke fout heeft, bij de huidige boot hoort, na het
+  eindrapport is gemaakt en niet ouder is dan `recheck_max_age_seconds`. Beide bestanden
+  moeten van de uitvoerende gebruiker zijn en `0600`/`0400`. Een actuele hercontrole maakt
+  `bootstrap.sh --module validation`. Toekomstige deployscripts gebruiken daarnaast de
+  `gate` van #24 (geen openstaande hervalidatie).
+
 ## Secrets (eigenaar per secret: #7 Pro-token, #19 wachtwoord, #20 LUKS)
 
 - Secrets nooit in argumenten, omgevingsvariabelen van subprocessen, configuratie, logs of
@@ -332,3 +421,5 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 - **(M8)** Een `--pro-token-file` moet eigendom zijn van root (contract Secrets); een
   tokenbestand van de gewone gebruiker wordt nu geweigerd.
 - **(M9)** Exitcode 2 als een bevestiging nodig is zonder terminal en zonder `--yes`.
+- **(M23-1–M23-10)** Eindvalidatie (#23): zie
+  [ARCHITECTURE.md](ARCHITECTURE.md#beslispunten-eindvalidatie-23).

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "module": "cis",
+  "phases": {
+    "baseline": {
+      "complete": true,
+      "profile": "cis_level1_workstation",
+      "tailoring": "none",
+      "totals": { "selected": 10, "assessed": 10, "deviations": 2, "not_applicable": 0, "unassessed": 0, "informational": 0 }
+    },
+    "final": {
+      "complete": true,
+      "profile": "cis_level1_workstation",
+      "tailoring": "none",
+      "totals": { "selected": 10, "assessed": 10, "deviations": 0, "not_applicable": 0, "unassessed": 0, "informational": 0 }
+    },
+    "post-reboot": {
+      "complete": true,
+      "profile": "cis_level1_workstation",
+      "tailoring": "none",
+      "totals": { "selected": 10, "assessed": 10, "deviations": 0, "not_applicable": 0, "unassessed": 0, "informational": 0 }
+    }
+  },
+  "comparisons": [
+    { "from_phase": "baseline", "to_phase": "final", "counts": {}, "regressions": [], "uncertain": [] },
+    { "from_phase": "final", "to_phase": "post-reboot", "counts": {}, "regressions": [], "uncertain": [] }
+  ],
+  "report_integration": "not_implemented"
+}
