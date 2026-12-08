@@ -59,7 +59,7 @@ readonly CHAIN=(
     "fqdn          gepland #16 full"
     "dns           gepland #17 full"
     "nts           gepland #18 full"
-    "apt_sources   gepland #21 full"
+    "apt_sources   module  #21 full"
     "auto_updates  gepland #22 full"
     "firewall      module  #9  full"
     "password      gepland #19 full"

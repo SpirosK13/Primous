@@ -1,0 +1,3 @@
+# Written by ubuntu-pro-client
+deb [signed-by=/usr/share/keyrings/ubuntu-pro-esm-apps.gpg] https://esm.ubuntu.com/apps/ubuntu jammy-apps-security main
+deb [signed-by=/usr/share/keyrings/ubuntu-pro-esm-apps.gpg] https://esm.ubuntu.com/apps/ubuntu jammy-apps-updates main

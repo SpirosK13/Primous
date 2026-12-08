@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "releases": {
+    "22.04": { "codename": "jammy" },
+    "24.04": { "codename": "noble" }
+  },
+  "architectures": ["amd64"],
+  "official": {
+    "keyring": "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
+    "components": ["main", "restricted", "universe", "multiverse"],
+    "sources_file": "/etc/apt/sources.list.d/ubuntu.sources",
+    "legacy_file": "/etc/apt/sources.list",
+    "repositories": [
+      {
+        "id": "ubuntu-archive",
+        "uri": "https://archive.ubuntu.com/ubuntu",
+        "suites": ["{codename}", "{codename}-updates"],
+        "tolerated_suites": ["{codename}-backports", "{codename}-security"]
+      },
+      {
+        "id": "ubuntu-security",
+        "uri": "https://security.ubuntu.com/ubuntu",
+        "suites": ["{codename}-security"],
+        "tolerated_suites": []
+      }
+    ]
+  },
+  "pro": {
+    "expected_services": ["esm-infra", "esm-apps"],
+    "services": [
+      {
+        "id": "esm-infra",
+        "uri": "https://esm.ubuntu.com/infra/ubuntu",
+        "suites": ["{codename}-infra-security", "{codename}-infra-updates"],
+        "components": ["main"],
+        "keyring": "/usr/share/keyrings/ubuntu-pro-esm-infra.gpg",
+        "releases": ["22.04", "24.04"]
+      },
+      {
+        "id": "esm-apps",
+        "uri": "https://esm.ubuntu.com/apps/ubuntu",
+        "suites": ["{codename}-apps-security", "{codename}-apps-updates"],
+        "components": ["main"],
+        "keyring": "/usr/share/keyrings/ubuntu-pro-esm-apps.gpg",
+        "releases": ["22.04", "24.04"]
+      },
+      {
+        "id": "usg",
+        "uri": "https://esm.ubuntu.com/usg/ubuntu",
+        "suites": ["{codename}"],
+        "components": ["main"],
+        "keyring": "/usr/share/keyrings/ubuntu-pro-cis.gpg",
+        "releases": ["22.04", "24.04"]
+      }
+    ]
+  },
+  "canonical_endpoints": [
+    { "host": "contracts.canonical.com", "purpose": "Ubuntu Pro-contractdienst" }
+  ],
+  "trusted_parts_tolerated":["ubuntu-keyring-2018-archive.gpg"],
+  "deployment_keyring_dirs": ["/etc/apt/keyrings"],
+  "deployment_sources": []
+}

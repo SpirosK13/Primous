@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "module": "apt_sources",
+  "destinations": [
+    { "purpose": "Ubuntu-archief via HTTPS", "protocol": "tcp", "port": 443,
+      "hosts": ["archive.ubuntu.com"], "dynamic": true },
+    { "purpose": "Ubuntu-beveiligingsupdates via HTTPS", "protocol": "tcp", "port": 443,
+      "hosts": ["security.ubuntu.com"], "dynamic": true },
+    { "purpose": "Ubuntu Pro ESM en USG via HTTPS", "protocol": "tcp", "port": 443,
+      "hosts": ["esm.ubuntu.com"], "dynamic": true },
+    { "purpose": "Ubuntu Pro-contractdienst", "protocol": "tcp", "port": 443,
+      "hosts": ["contracts.canonical.com"], "dynamic": true }
+  ]
+}

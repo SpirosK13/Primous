@@ -1,0 +1,4 @@
+# Written by ubuntu-pro-client
+deb [signed-by=/usr/share/keyrings/ubuntu-pro-esm-infra.gpg] https://esm.ubuntu.com/infra/ubuntu jammy-infra-security main
+# deb-src https://esm.ubuntu.com/infra/ubuntu jammy-infra-security main
+deb [signed-by=/usr/share/keyrings/ubuntu-pro-esm-infra.gpg] https://esm.ubuntu.com/infra/ubuntu jammy-infra-updates main

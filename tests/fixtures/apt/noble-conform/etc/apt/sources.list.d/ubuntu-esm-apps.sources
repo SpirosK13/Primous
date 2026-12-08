@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://esm.ubuntu.com/apps/ubuntu
+Suites: noble-apps-security noble-apps-updates
+Components: main
+Signed-By: /usr/share/keyrings/ubuntu-pro-esm-apps.gpg

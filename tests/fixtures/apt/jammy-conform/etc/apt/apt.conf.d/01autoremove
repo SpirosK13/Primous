@@ -1,0 +1,13 @@
+APT::NeverAutoRemove
+{
+	"^firmware-linux.*";
+	"^linux-firmware$";
+};
+APT::VersionedKernelPackages
+{
+	"linux-.*";
+};
+APT::Never-MarkAuto-Sections
+{
+	"metapackages";
+};
