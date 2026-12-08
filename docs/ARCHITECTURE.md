@@ -197,7 +197,9 @@ geautoriseerde proces:
 
   Bij een afwijking faalt de controle dicht. De handmatige release `v0.1.0` is
   uitgezonderd.
-- De handmatige, alleen-lezende Ruleset-controle `scripts/check_rulesets.py` (PR #30).
+- De handmatige, alleen-lezende Ruleset-controle
+  [`scripts/check_rulesets.py`](../scripts/check_rulesets.py) tegen
+  [`.github/rulesets/`](../.github/rulesets/).
 
 Er is bewust geen aparte monitoringworkflow, periodieke controle of waarschuwing (M2.2).
 
@@ -221,7 +223,7 @@ releasegate bij een complete vorige release en automatisch herstel.
 | Ruleset `main` | actief; zonder `release-policy` en zonder vaste bron bij 5 checks | — | gewenste toestand: 7 checks, bron GitHub Actions | maintainer past toe |
 | Environment `ubuntu-pro` | volgens M1 | CIS-workflow gebruikt hem | — | positieve test na merge, met toestemming |
 | Releaseautomatisering | geen (`v0.1.0` is handmatig) | semantic-release, gate, basisvalidatie, R19, herstel | — | eerste automatische release na merge |
-| Actions-instellingen | zie PR #30 | — | gewenste instellingen gedocumenteerd | maintainer beslist |
+| Actions-instellingen | standaard alleen lezen, PR-goedkeuring uit; geverifieerde makers toegestaan, SHA-pinning niet afgedwongen | — | gewenste instellingen gedocumenteerd ([onderzoek, §10](research/release-tagbescherming.md#10-actions-beleid-gelezen-op-2026-12-08)) | maintainer past toe; SHA-pinning pas na PR #29 |
 
 ### Eigenaarschap
 

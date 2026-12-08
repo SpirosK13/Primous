@@ -129,15 +129,18 @@ eigen GitHub App), niet `github-actions[bot]`, die iedere workflow kan zijn.
 
 `tests/check_rulesets.bats` (check `bats`) test
 [`scripts/check_rulesets.py`](../scripts/check_rulesets.py) met fixtures in
-`tests/fixtures/rulesets/`. Positieve scenario's zijn conforme Rulesets en volgorde die er
-niet toe doet. Negatieve scenario's zijn onder meer extra bypass-actoren, ontbrekende
-regels of checks, checks zonder vaste bron, niet-strikte checks, extra merge-methoden,
+`tests/fixtures/rulesets/`. Positieve scenario's zijn conforme Rulesets, waaronder de
+goedgekeurde tag-Ruleset zonder *Restrict creations* (besluit M2.2), en volgorde die er
+niet toe doet. Een ander, nog open beleidsbesluit geeft exitcode 3. Negatieve scenario's
+zijn onder meer extra bypass-actoren, een live `creation`-regel, ontbrekende regels of
+checks, checks zonder vaste bron, niet-strikte checks, extra merge-methoden,
 evaluatiemodus, gewijzigde tagpatronen, extra of ontbrekende Rulesets en ongeldige of
-onvolledige invoer. Daarnaast is er een momentopname van de live toestand van
-2026-12-08. Een statische test bewaakt dat alleen de jobs `release` en `herstel`
-schrijfrechten hebben. De controle van de echte instellingen gebeurt handmatig door de
-maintainer (zie [Rulesets als code](../CONTRIBUTING.md#rulesets-als-code)); de proef voor
-de tagbescherming staat in [het onderzoek](research/release-tagbescherming.md#5-proef-voor-de-maintainer).
+onvolledige invoer, waaronder ontbrekende `bypass_actors`. Daarnaast is er een
+momentopname van de live toestand van 2026-12-08. De statische tests op workflowrechten
+staan bij de [releasetests](#versie--en-releasecontroles). De controle van de echte instellingen
+gebeurt handmatig door de maintainer (zie [Rulesets als
+code](../CONTRIBUTING.md#rulesets-als-code)); de proef voor de tagbescherming en de
+uitkomst staan in [het onderzoek](research/release-tagbescherming.md#9-resultaten-van-de-proef-2026-12-08).
 
 ### Handmatige CIS-integratietest
 

@@ -13,6 +13,11 @@ R6 en R18 van PR #29).
 > **Update 2026-12-08 (middag).** De proef P0–P6 is uitgevoerd in een tijdelijke
 > namespace (`r6-proef-*`) en daarna opgeruimd. De resultaten staan in
 > [§9](#9-resultaten-van-de-proef-2026-12-08) en gaan vóór de aannames hieronder.
+>
+> **Besluit 2026-12-08 (avond).** De maintainer heeft de besluiten M1–M4 genomen; zie
+> [§7](#7-besluiten-en-oorspronkelijke-beslisnotitie). R6 is daarmee geen open beslispunt
+> meer. §1–§6 en §9 blijven als audittrail van het onderzoek ongewijzigd, op de
+> verwijzingen naar de besluiten na.
 
 Markering per bewering:
 
@@ -65,7 +70,7 @@ Overige waarnemingen **[F]**:
   eigenaar en is niet immutable;
 - de endpoints voor Actions-rechten en environments zijn via de proxy van deze sessie
   geblokkeerd (HTTP 403). Environment `ubuntu-pro` (R1) en het Actions-beleid zijn hier
-  dus niet controleerbaar;
+  dus niet controleerbaar (later wel gelezen, zie [§10](#10-actions-beleid-gelezen-op-2026-12-08));
 - de API meldt voor het ruleset-endpoint `X-Accepted-Github-Permissions: metadata=read`.
 
 ## 3. Opties
@@ -228,10 +233,34 @@ alleen `v0.1.0` is.
   betekenen.
 - Daarom is **geen workflow toegevoegd**. Het controlescript draait lokaal op gegevens die
   de maintainer met eigen rechten ophaalt. Het faalt dicht als `bypass_actors` ontbreekt.
-  Een alleen-lezen workflow met `permissions: {}` kan worden toegevoegd zodra P6 aantoont
-  dat de anonieme uitvoer volledig is (**(M)**, vervolg in #5).
+- P6 ([§9](#9-resultaten-van-de-proef-2026-12-08)) toonde aan dat `bypass_actors` voor
+  anonieme lezers en voor `GITHUB_TOKEN` ontbreekt. Een volledige controle in een workflow
+  zou een extra credential met adminrechten vereisen; dat sluit M2.1 uit, en M2.2 kiest
+  bewust geen monitoringworkflow. De controle blijft dus handmatig.
 
-## 7. Beslisnotitie voor de maintainer
+## 7. Besluiten en oorspronkelijke beslisnotitie
+
+### 7.1 Besluiten van de maintainer (2026-12-08)
+
+| Besluit | Inhoud | Gevolg voor dit onderzoek |
+| --- | --- | --- |
+| M1 | Environment `ubuntu-pro` blijft zoals ingericht (R1 geaccepteerd) | geen |
+| M2.1 (optie A) | Alleen `GITHUB_TOKEN`; geen PAT, GitHub App, deploy key, extra OIDC-identiteit of bypass | opties E, F en G vervallen |
+| M2.2 (optie A) | Tag-Ruleset ongewijzigd: `update`, `deletion`, `non_fast_forward`, geen *Restrict creations*, geen bypass; restrisico geaccepteerd; detectie alleen in de releaseflow, geen monitoringworkflow | keuze (a) hieronder; R6 afgehandeld als geaccepteerde platformbeperking |
+| M3 (optie A) | Basisvalidatie van de vorige release (tag, commit, assets, reproduceerbare inhoud); geen historische herkomstvalidatie bij een complete release | optie N in beperkte vorm: geen historische gate-toets of herkomstcontrole bij een complete release; R18 beleidsmatig afgehandeld |
+| M4 (optie A) | Geen immutable releases, geen attestations, geen OIDC | opties L (immutable releases) en M (attestation) vervallen |
+
+Het oorspronkelijke acceptatiecriterium van #5 ("een `v*`-tag die niet door het
+releasemechanisme wordt aangemaakt, wordt aantoonbaar geweigerd") is vervangen. De
+proef toonde aan dat het binnen B2 niet haalbaar is. De nieuwe criteria staan in
+issue #5, de geaccepteerde restrisico's in [SECURITY.md](../../SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos)
+en de indeling van de maatregelen in
+[docs/ARCHITECTURE.md](../ARCHITECTURE.md#releasebeveiliging-b2-besluiten-m1m4). De
+gewenste Ruleset [`.github/rulesets/tags.json`](../../.github/rulesets/tags.json) volgt
+M2.2. De aanbeveling voor statuschecks met een vaste bron blijft ongewijzigd: de
+maintainer past [`.github/rulesets/main.json`](../../.github/rulesets/main.json) toe.
+
+### 7.2 Oorspronkelijke beslisnotitie (historisch, vóór de besluiten)
 
 | Punt | Keuze | Aanbeveling |
 | --- | --- | --- |
@@ -239,9 +268,9 @@ alleen `v0.1.0` is.
 | **R18** – herkomst en historische acceptatie | historische gate-toets en herkomstcontrole in `check` (in #4-code); immutable releases aan; optioneel attestation | alle drie; attestation pas na besluit over `id-token: write` |
 | Status checks met vaste bron | alle verplichte checks met bron GitHub Actions (15368) en `release-policy` toevoegen (zie [`.github/rulesets/main.json`](../../.github/rulesets/main.json)) | toepassen; dit versoepelt niets |
 
-Zolang R6 open is, kan het acceptatiecriterium "een `v*`-tag die niet door het
+Zolang R6 open was, kon het acceptatiecriterium "een `v*`-tag die niet door het
 releasemechanisme wordt aangemaakt, wordt aantoonbaar geweigerd" niet worden gehaald. Het
-geldt als gerapporteerde blokkade, zoals #5 voorschrijft.
+gold als gerapporteerde blokkade, zoals #5 voorschreef.
 
 ## 8. Bronnen
 
@@ -307,12 +336,33 @@ Conclusies **[F, in deze repository aangetoond]**:
 
 Daarmee is R6 onder B2 een **aangetoonde architectuurbeperking**: alleen een detectieve
 aanpak (optie N, plus L en eventueel M) of een wijziging van B2 (optie E) is mogelijk.
+De maintainer koos de detectieve aanpak zonder monitoringworkflow (M2.2, zie §7.1).
 
 Aanvullend, uit de broncode van `@semantic-release/github` 12.0.11 (`lib/publish.js`):
 bij assets wordt eerst een concept gemaakt, dan geüpload en pas daarna gepubliceerd. Een
 mislukte upload laat een concept achter; een **onleesbaar of ontbrekend assetbestand wordt
 alleen gelogd en overgeslagen**, waarna de release zonder dat asset wordt gepubliceerd.
 Met immutable releases is zo'n release niet meer aan te vullen. In PR #29 bouwt `prepare`
-beide bestanden met `scripts/build-dist.sh` en stopt bij een fout van dat script; een
-expliciete controle dat beide assets bestaan, vlak vóór `publish`, is een kleine
-aanvullende borging (voorstel, nog niet geïmplementeerd).
+beide bestanden met `scripts/build-dist.sh` en stopt bij een fout van dat script. Een
+expliciete controle aan het einde van `prepare` was als kleine aanvullende borging
+voorgesteld. Die is inmiddels in PR #29 toegevoegd (`verifyDist`, review R19). Immutable
+releases zijn afgewezen (M4).
+
+## 10. Actions-beleid (gelezen op 2026-12-08)
+
+Alleen-lezen gelezen met de `gh`-sessie van de maintainer (`actions/permissions`,
+`.../workflow`, `.../selected-actions`). Er is niets gewijzigd. De gewenste toestand volgt
+uit issue #5 en staat in [CONTRIBUTING.md](../../CONTRIBUTING.md#github-instellingen).
+
+| Instelling | Live | Gewenst (issue #5) | Afwijking |
+| --- | --- | --- | --- |
+| Standaardrechten `GITHUB_TOKEN` | `read` | `read` | nee |
+| Actions mogen PR's goedkeuren | `false` | `false` | nee |
+| Toegestane acties | `selected`: GitHub-eigen **en** geverifieerde makers, geen patronen | alleen GitHub-eigen acties plus een expliciete allowlist (nu leeg: alle workflows gebruiken alleen `actions/*`) | **ja**: `verified_allowed` staat aan |
+| SHA-pinning afdwingen | `sha_pinning_required: false` | aan | **ja** |
+
+Het afdwingen van SHA-pinning kan pas na de merge van PR #29. Op `main` gebruiken
+`ci.yml` en `integration-cis.yml` nog versietags (`actions/checkout@v7`,
+`actions/upload-artifact@v4`); de Dependabot-branch voor `upload-artifact` ook. Die
+workflows zouden met de instelling aan niet meer starten. Beide wijzigingen vereisen
+toestemming van de maintainer en zijn niet uitgevoerd.

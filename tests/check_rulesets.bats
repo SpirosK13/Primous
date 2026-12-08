@@ -30,6 +30,23 @@ with open(path, "w", encoding="utf-8") as fh:
 PY
 }
 
+# Kopieert de gewenste toestand naar een tijdelijke map en past tags.json aan.
+desired_with() {
+    local want="$BATS_TEST_TMPDIR/desired"
+    mkdir -p "$want"
+    cp "$DESIRED/main.json" "$want/"
+    python3 -I - "$DESIRED/tags.json" "$want/tags.json" "$1" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+exec(sys.argv[3])
+json.dump(d, open(sys.argv[2], "w"))
+PY
+    printf '%s\n' "$want"
+}
+
+# Een fictief ander, nog open beleidsbesluit (niet R6: dat is besloten via M2.2).
+OPEN_POINT='d["_primous"]["beslispunten"] = [{"id": "X1", "regel": "required_signatures", "status": "open", "omschrijving": "voorbeeld"}]'
+
 run_check() {
     run "${CHECK[@]}" check --desired "${1:-$DESIRED}" --index "$LIVE/index.json" \
         --live "$LIVE/main.json" --live "$LIVE/tags.json"
@@ -55,29 +72,28 @@ PY
     [ "$status" -eq 0 ]
 }
 
-@test "gewenste toestand: tags beschermt v* zonder bypass en laat R6 (creation) open" {
+@test "gewenste toestand: tags volgens M2.2 (update, deletion, force push; geen creation, geen bypass)" {
     run python3 -I - "$DESIRED/tags.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-assert d["conditions"]["ref_name"]["include"] == ["refs/tags/v*"]
+assert d["target"] == "tag" and d["enforcement"] == "active"
+assert d["conditions"]["ref_name"] == {"include": ["refs/tags/v*"], "exclude": []}
 assert d["bypass_actors"] == [], "geen bypass op tags"
-types = {r["type"] for r in d["rules"]}
-assert {"deletion", "update", "non_fast_forward"} <= types
-assert "creation" not in types, "creation is een open beslispunt (R6), niet zelf gekozen"
-points = d["_primous"]["beslispunten"]
-assert [(p["id"], p["regel"], p["status"]) for p in points] == [("R6", "creation", "open")]
+assert sorted(r["type"] for r in d["rules"]) == ["deletion", "non_fast_forward", "update"]
+assert "beslispunten" not in d["_primous"], "R6 is besloten (M2.2), geen open beslispunt"
+assert "M2.2" in d["_primous"]["beschrijving"]
 PY
     [ "$status" -eq 0 ]
 }
 
 # --- positieve scenario's ------------------------------------------------------
 
-@test "conforme live Rulesets: geen afwijking, wel het open beslispunt R6 (exitcode 3)" {
+@test "conform: goedgekeurde tag-Ruleset zonder Restrict creations (M2.2), exitcode 0" {
     run_check
-    [ "$status" -eq 3 ]
+    [ "$status" -eq 0 ]
     [[ "$output" != *"AFWIJKING"* ]]
-    [[ "$output" == *"BESLISPUNT R6 (regel 'creation', live afwezig)"* ]]
-    [[ "$output" == *"RESULTAAT: conform de vastgelegde regels, maar 1 open beslispunt(en)"* ]]
+    [[ "$output" != *"BESLISPUNT"* ]]
+    [[ "$output" == *"RESULTAAT: conform"* ]]
 }
 
 @test "volgorde van checks, merge-methoden en refpatronen telt niet" {
@@ -85,32 +101,23 @@ PY
 r["parameters"]["required_status_checks"].reverse()
 d["rules"].reverse()'
     run_check
-    [ "$status" -eq 3 ]
+    [ "$status" -eq 0 ]
     [[ "$output" != *"AFWIJKING"* ]]
 }
 
-@test "creation live aanwezig zonder bypass: beslispunt blijft gemeld, geen afwijking" {
-    mutate tags.json 'd["rules"].append({"type": "creation"})'
-    run_check
+@test "ander open beleidsbesluit: conform met beslispunt, exitcode 3" {
+    run_check "$(desired_with "$OPEN_POINT")"
     [ "$status" -eq 3 ]
-    [[ "$output" == *"BESLISPUNT R6 (regel 'creation', live aanwezig)"* ]]
+    [[ "$output" != *"AFWIJKING"* ]]
+    [[ "$output" == *"BESLISPUNT X1 (regel 'required_signatures', live afwezig)"* ]]
+    [[ "$output" == *"RESULTAAT: conform de vastgelegde regels, maar 1 open beslispunt(en)"* ]]
 }
 
-@test "zonder open beslispunten en conform: exitcode 0" {
-    local want="$BATS_TEST_TMPDIR/desired"
-    mkdir -p "$want"
-    cp "$DESIRED/main.json" "$want/"
-    python3 -I - "$DESIRED/tags.json" "$want/tags.json" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-d["_primous"]["beslispunten"] = []
-d["rules"].append({"type": "creation"})
-json.dump(d, open(sys.argv[2], "w"))
-PY
+@test "afwijking: creation live aanwezig (wijkt af van M2.2 en blokkeert de release)" {
     mutate tags.json 'd["rules"].append({"type": "creation"})'
-    run_check "$want"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"RESULTAAT: conform"* ]]
+    run_check
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"AFWIJKING: ruleset 'tags': regel 'creation' is onverwacht aanwezig"* ]]
 }
 
 # --- negatieve scenario's: afwijkingen ----------------------------------------
@@ -234,7 +241,8 @@ r["parameters"]["nieuwe_optie"] = True'
         --live "$snap/main.json" --live "$snap/tags.json"
     [ "$status" -eq 1 ]
     [[ "$output" == *"\"context\": \"release-policy\", \"integration_id\": 15368"* ]]
-    [[ "$output" == *"BESLISPUNT R6 (regel 'creation', live afwezig)"* ]]
+    [[ "$output" != *"ruleset 'tags'"* ]]
+    [[ "$output" != *"BESLISPUNT"* ]]
     [[ "$output" == *"RESULTAAT: 1 afwijking(en)"* ]]
 }
 
@@ -275,30 +283,17 @@ r["parameters"]["nieuwe_optie"] = True'
 }
 
 @test "ongeldig: beslispunt voor een regel die ook in de gewenste regels staat" {
-    local want="$BATS_TEST_TMPDIR/desired"
-    mkdir -p "$want"
-    python3 -I - "$DESIRED/tags.json" "$want/tags.json" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-d["rules"].append({"type": "creation"})
-json.dump(d, open(sys.argv[2], "w"))
-PY
-    run_check "$want"
+    run_check "$(desired_with "$OPEN_POINT"'
+d["_primous"]["beslispunten"][0]["regel"] = "deletion"')"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"staat zowel in de regels als in beslispunt R6"* ]]
+    [[ "$output" == *"staat zowel in de regels als in beslispunt X1"* ]]
 }
 
 @test "ongeldig: beslispunt met status 'besloten' hoort in de regels" {
-    local want="$BATS_TEST_TMPDIR/desired"
-    mkdir -p "$want"
-    python3 -I - "$DESIRED/tags.json" "$want/tags.json" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-d["_primous"]["beslispunten"][0]["status"] = "besloten"
-json.dump(d, open(sys.argv[2], "w"))
-PY
-    run_check "$want"
+    run_check "$(desired_with "$OPEN_POINT"'
+d["_primous"]["beslispunten"][0]["status"] = "besloten"')"
     [ "$status" -eq 2 ]
+    [[ "$output" == *"hoort in de regels zelf te staan"* ]]
 }
 
 @test "ongeldig: lege map met gewenste rulesets" {
@@ -314,14 +309,21 @@ PY
 
 # --- payload voor handmatige toepassing ---------------------------------------
 
-@test "payload: zonder _primous, alleen API-velden, met melding over open beslispunten" {
+@test "payload: tags zonder _primous, alleen API-velden, zonder melding" {
     run --separate-stderr "${CHECK[@]}" payload "$DESIRED/tags.json"
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"open beslispunten"* ]]
+    [ -z "$stderr" ]
     python3 -I -c 'import json, sys
 d = json.loads(sys.argv[1])
 assert set(d) == {"name", "target", "enforcement", "conditions", "bypass_actors", "rules"}, d
-assert d["bypass_actors"] == []' "$output"
+assert d["bypass_actors"] == []
+assert "creation" not in {r["type"] for r in d["rules"]}' "$output"
+}
+
+@test "payload: melding bij een open beslispunt" {
+    run --separate-stderr "${CHECK[@]}" payload "$(desired_with "$OPEN_POINT")/tags.json"
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"open beslispunten"* ]]
 }
 
 @test "payload: main zonder melding" {
@@ -334,17 +336,4 @@ assert d["bypass_actors"] == []' "$output"
 @test "het script is alleen-lezen: geen netwerk- of subprocesmodules" {
     run grep -n -E '^(import|from) (urllib|http|socket|subprocess|ssl)' "$ROOT/scripts/check_rulesets.py"
     [ "$status" -eq 1 ]
-}
-
-# --- breedte van tagcreatierechten (R6) ----------------------------------------
-
-@test "alleen de jobs release en herstel van de workflow Release krijgen schrijfrechten" {
-    # Zonder tagcreatiebeperking kan iedere job met contents: write een v*-tag maken;
-    # dit houdt die groep zo klein mogelijk (zie docs/research/release-tagbescherming.md).
-    run grep -rn -E '(:[[:space:]]*write([[:space:]]|$)|write-all)' "$ROOT/.github/workflows"
-    [ "$status" -eq 0 ]
-    local lines
-    lines="$(printf '%s\n' "$output" | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*#')"
-    [ "$(printf '%s\n' "$lines" | grep -c .)" -eq 2 ]
-    [ "$(printf '%s\n' "$lines" | grep -c '/release.yml:[0-9]*:      contents: write$')" -eq 2 ]
 }

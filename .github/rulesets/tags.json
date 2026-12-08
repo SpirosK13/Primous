@@ -1,14 +1,6 @@
 {
   "_primous": {
-    "beschrijving": "Gewenste toestand van de Ruleset 'tags' (issue #5). Exportformaat van de REST API; de sleutel '_primous' gebruikt alleen scripts/check_rulesets.py en gaat niet naar GitHub.",
-    "beslispunten": [
-      {
-        "id": "R6",
-        "regel": "creation",
-        "status": "open",
-        "omschrijving": "Restrict creations op refs/tags/v* met het releasemechanisme (uitsluitend GITHUB_TOKEN) als enige tagmaker. Zonder bypass blokkeert de regel ook de release. Een bypass voor GitHub Actions is op een persoonlijk account naar verwachting niet mogelijk en zou gelden voor iedere workflow met contents: write. Besluit van de maintainer nodig; zie docs/research/release-tagbescherming.md."
-      }
-    ]
+    "beschrijving": "Gewenste toestand van de Ruleset 'tags' (issue #5), volgens besluit M2.2 van de maintainer (2026-12-08): bestaande v*-tags niet wijzigen, verwijderen of force-pushen; geen bypass; bewust geen 'creation' (Restrict creations), omdat dat met uitsluitend GITHUB_TOKEN (M2.1) ook de release blokkeert. Restrisico geaccepteerd; zie SECURITY.md en docs/research/release-tagbescherming.md. Exportformaat van de REST API; de sleutel '_primous' gebruikt alleen scripts/check_rulesets.py en gaat niet naar GitHub."
   },
   "name": "tags",
   "target": "tag",
