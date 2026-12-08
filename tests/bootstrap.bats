@@ -824,7 +824,9 @@ teardown() {
     run_bootstrap --yes
     [ "$status" -eq 0 ]
     [[ "$output" == *"nftables is niet actief"* ]]
-    not_called_prefix "nft "
+    # Alleen de alleen-lezende conflictdetectie in de preflight (nft list tables).
+    not_called_prefix "nft -c"
+    not_called_prefix "nft -f"
     called "$USG_AUDIT"
 }
 
