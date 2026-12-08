@@ -9,6 +9,10 @@ R6 en R18 van PR #29).
 > zijn bevestigd waar dat in dit verslag staat, en anders gemarkeerd als aanname of
 > als nog te testen. Ze worden pas definitief na de [proef](#5-proef-voor-de-maintainer)
 > door de maintainer.
+>
+> **Update 2026-12-08 (middag).** De proef P0–P6 is uitgevoerd in een tijdelijke
+> namespace (`r6-proef-*`) en daarna opgeruimd. De resultaten staan in
+> [§9](#9-resultaten-van-de-proef-2026-12-08) en gaan vóór de aannames hieronder.
 
 Markering per bewering:
 
@@ -261,3 +265,54 @@ changelogberichten zijn alleen via zoekresultaten bekeken.
 - Praktijkmelding: GitHub Actions niet selecteerbaar in een gebruikersrepository: [hossain-khan/social-sync#31](https://github.com/hossain-khan/social-sync/issues/31)
 - Tegenvoorbeeld (bypass niet nodig zonder `creation`): [shakenfist/development#215](https://github.com/shakenfist/development/issues/215)
 - `@semantic-release/github` 12.0.11, `lib/publish.js`: eerst een concept, dan de assets, dan publiceren
+
+## 9. Resultaten van de proef (2026-12-08)
+
+Uitgevoerd met een tijdelijke Ruleset `r6-proef-tags` (alleen `refs/tags/r6-proef-*`),
+tijdelijke branches `r6-proef/*` en tijdelijke workflows. De productie-Rulesets `main` en
+`tags`, de `v*`-tags, de releases en `main` (`bc1673b`) zijn vóór en na vergeleken en
+ongewijzigd. Alle tijdelijke voorzieningen (Ruleset, 59 tags, 2 branches) zijn verwijderd;
+de workflow-runs blijven als bewijs bewaard.
+
+Controlemethode: iedere job maakte naast de proeftag ook een controletag in
+`r6-proef-ctrl-*`, die van de Ruleset was uitgesloten. Slaagt de controletag met dezelfde
+identiteit en methode en faalt de proeftag, dan komt de weigering aantoonbaar van de Ruleset
+en niet van authenticatie, tokenrechten of het verzoek.
+
+| Proef | Configuratie | Resultaat | Bewijs |
+| --- | --- | --- | --- |
+| P0 | bypass-actoren via de API op de proef-Ruleset | GitHub Actions-app (`Integration` 15368): **HTTP 422** *"Actor GitHub Actions integration must be part of the ruleset source or owner organization"* (ook met `bypass_mode: exempt`). `OrganizationAdmin`: 422 *"ruleset source must be in an organization"*. Geaccepteerd (HTTP 200): `User` `github-actions[bot]` (41898282), `User` maintainer, `RepositoryRole` Write/Maintain/Admin, `DeployKey`, `Integration` Dependabot. Geen enkele actor is aan een workflow, job of branch te koppelen. | API-respons |
+| P1 | *Restrict creations*, *updates*, *deletions*, *force pushes*, geen bypass | actief, alleen `refs/tags/r6-proef-*` | API |
+| P2 | idem; maintainer (admin) | REST `POST git/refs`: 422 *"Reference update failed"*; `git push`: `GH013` *"Cannot create ref due to creations being restricted"*; release-API met nieuwe tag: 422 `pre_receive` *"creations being restricted"* | lokaal |
+| P3 | idem; `GITHUB_TOKEN`, `contents: write` | REST 422 en `GH013`; controletags wel aangemaakt. `contents: read`: 403 *"Resource not accessible by integration"* (tokenrechten, niet de Ruleset) | [run 48107986925](https://github.com/SpirosK13/Primous/actions/runs/48107986925) (poging 1), [48107986497](https://github.com/SpirosK13/Primous/actions/runs/48107986497) |
+| P4a | bypass `User` `github-actions[bot]` | API accepteert de actor, maar **`GITHUB_TOKEN` wordt nog steeds geweigerd** (REST 422, `GH013`), in beide workflows, op beide branches en in de gesimuleerde hersteljob. Maintainer: ook geweigerd. | runs hierboven (poging 2), [48108280395](https://github.com/SpirosK13/Primous/actions/runs/48108280395), [48108280482](https://github.com/SpirosK13/Primous/actions/runs/48108280482) |
+| P4b | bypass `RepositoryRole` Write | **maintainer (admin) mag tags maken** (`current_user_can_bypass: always`); **`GITHUB_TOKEN` niet** (geweigerd, en `current_user_can_bypass: never` voor de token) | runs hierboven (poging 3), [48108510830](https://github.com/SpirosK13/Primous/actions/runs/48108510830), [48108510877](https://github.com/SpirosK13/Primous/actions/runs/48108510877) |
+| P4c | bypass `DeployKey` | niet uitgevoerd: vereist een deploy key (extra credential, strijdig met B2) | – |
+| P5 | zonder *Restrict creations* (gelijk aan productie `tags`) | `GITHUB_TOKEN` maakt via REST en `git push` tags aan in **iedere** job met `contents: write`: beide workflows, release- en hersteljob. Maintainer ook. Wijzigen (REST `PATCH` en force push): 422/`GH013` *"Cannot update this protected ref"*, *"Cannot force-push to this tag"*. Verwijderen (REST en git): *"Cannot delete this tag"*. | runs hierboven (poging 4) |
+| P6 | lezen van Rulesets | `bypass_actors` en ook `current_user_can_bypass` zijn **afwezig** (veld ontbreekt) bij anoniem lezen; met `GITHUB_TOKEN` (`permissions: {}` en `contents: read`) ontbreekt `bypass_actors` eveneens, ook terwijl er een bypass actief was. Doel, regels, handhaving en verplichte checks inclusief `integration_id` zijn wel leesbaar. `scripts/check_rulesets.py` faalt hierop dicht (exitcode 2). | [run 48108510802](https://github.com/SpirosK13/Primous/actions/runs/48108510802) |
+
+Conclusies **[F, in deze repository aangetoond]**:
+
+1. Exclusieve tagcreatie door het releasemechanisme met uitsluitend `GITHUB_TOKEN` is
+   **niet mogelijk**. Met *Restrict creations* kan `GITHUB_TOKEN` geen tags maken, en geen
+   enkele bypass-actor die de API accepteert, laat `GITHUB_TOKEN` toe. De GitHub
+   Actions-app zelf is als bypass-actor geweigerd.
+2. Een bypass op een rol helpt alleen mensen en is dus het omgekeerde van wat nodig is.
+3. Zonder *Restrict creations* (huidige productie) kan iedere job met `contents: write`,
+   in iedere workflow en op iedere branch, `v*`-tags aanmaken. Wijzigen, verplaatsen en
+   verwijderen zijn wel geblokkeerd.
+4. Een workflow met `GITHUB_TOKEN` kan de bypass-configuratie niet lezen. Een
+   geautomatiseerde Ruleset-controle in CI is daarom alleen volledig met admin-leesrechten;
+   zonder die rechten moet ze dicht falen, zoals `check_rulesets.py` nu doet.
+
+Daarmee is R6 onder B2 een **aangetoonde architectuurbeperking**: alleen een detectieve
+aanpak (optie N, plus L en eventueel M) of een wijziging van B2 (optie E) is mogelijk.
+
+Aanvullend, uit de broncode van `@semantic-release/github` 12.0.11 (`lib/publish.js`):
+bij assets wordt eerst een concept gemaakt, dan geüpload en pas daarna gepubliceerd. Een
+mislukte upload laat een concept achter; een **onleesbaar of ontbrekend assetbestand wordt
+alleen gelogd en overgeslagen**, waarna de release zonder dat asset wordt gepubliceerd.
+Met immutable releases is zo'n release niet meer aan te vullen. In PR #29 bouwt `prepare`
+beide bestanden met `scripts/build-dist.sh` en stopt bij een fout van dat script; een
+expliciete controle dat beide assets bestaan, vlak vóór `publish`, is een kleine
+aanvullende borging (voorstel, nog niet geïmplementeerd).
