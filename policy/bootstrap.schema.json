@@ -1,0 +1,395 @@
+{
+  "format": "primous-config-schema",
+  "format_version": 1,
+  "schema_version": 1,
+  "description": "Schema van de Primous-bootstrapconfiguratie (issue #14, besluit B9). Het schemaformaat is beschreven in docs/INTERFACES.md#configuratie-eigenaar-14 en wordt gevalideerd door lib/py/config.py. Velden met provisional=true zijn voorlopig; de eigenaar-issues stellen de definitieve velden en waarden vast.",
+  "root": {
+    "type": "object",
+    "properties": {
+      "fqdn": {
+        "type": "string",
+        "format": "fqdn",
+        "max_length": 253,
+        "override": "allowed",
+        "no_default": true,
+        "label": "FQDN",
+        "owner": "#16",
+        "description": "Volledig gekwalificeerde hostnaam. Verplicht bij de eerste uitvoering; er is bewust geen centrale standaardwaarde."
+      },
+      "locale": {
+        "type": "object",
+        "owner": "#15",
+        "provisional": true,
+        "description": "Regionale instellingen. UTF-8 en RTC in UTC zijn verplicht.",
+        "properties": {
+          "system": {
+            "type": "string",
+            "pattern": "[a-z]{2,3}_[A-Z]{2}\\.UTF-8",
+            "max_length": 32,
+            "override": "allowed",
+            "label": "Systeemtaal (LANG, LC_MESSAGES)",
+            "description": "Locale voor LANG en LC_MESSAGES; uitsluitend UTF-8."
+          },
+          "regional": {
+            "type": "string",
+            "pattern": "[a-z]{2,3}_[A-Z]{2}\\.UTF-8",
+            "max_length": 32,
+            "override": "allowed",
+            "label": "Regionale notaties (LC_TIME e.d.)",
+            "description": "Locale voor LC_TIME, LC_NUMERIC, LC_MONETARY, LC_PAPER, LC_MEASUREMENT, LC_ADDRESS, LC_TELEPHONE, LC_IDENTIFICATION en LC_NAME; uitsluitend UTF-8."
+          },
+          "timezone": {
+            "type": "string",
+            "pattern": "[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}",
+            "max_length": 64,
+            "override": "allowed",
+            "label": "Tijdzone",
+            "description": "IANA-tijdzone. Het bestaan van de zone controleert #15 op het doelsysteem."
+          },
+          "keyboard": {
+            "type": "object",
+            "description": "Toetsenbordindeling (XKB), ook voor console, initramfs en LUKS-invoer (#15).",
+            "properties": {
+              "layout": {
+                "type": "string",
+                "pattern": "[a-z][a-z0-9_]{0,31}",
+                "override": "allowed",
+                "label": "Toetsenbordindeling"
+              },
+              "variant": {
+                "type": "string",
+                "pattern": "[a-z0-9_]{0,32}",
+                "override": "allowed",
+                "label": "Toetsenbordvariant"
+              },
+              "model": {
+                "type": "string",
+                "pattern": "[a-z][a-z0-9_]{0,31}",
+                "override": "allowed",
+                "label": "Toetsenbordmodel"
+              }
+            }
+          },
+          "rtc_utc": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "Hardwareklok (RTC) in UTC",
+            "description": "Verplicht (Epic #6); lokaal niet te wijzigen."
+          }
+        }
+      },
+      "dns": {
+        "type": "object",
+        "owner": "#17",
+        "provisional": true,
+        "description": "Beveiligde DNS (B6). Providers worden met een stabiele naam aangeduid; adressen, TLS-namen en eigenschappen verifieert en levert #17 (nog te verifiëren) en staan niet in deze configuratie.",
+        "properties": {
+          "approved_providers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["quad9_unfiltered", "restena", "digitalcourage"]
+            },
+            "min_items": 1,
+            "max_items": 8,
+            "unique_items": true,
+            "override": "none",
+            "label": "Goedgekeurde DNS-providers",
+            "description": "Centraal goedgekeurde providers; lokaal niet uit te breiden."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["quad9_unfiltered", "restena", "digitalcourage"]
+            },
+            "min_items": 1,
+            "max_items": 8,
+            "unique_items": true,
+            "override": "subset",
+            "subset_of": "dns.approved_providers",
+            "label": "DNS-providers (prioriteit)",
+            "description": "Providers in prioriteitsvolgorde voor failover en failback. Lokaal alleen een keuze of volgorde uit de goedgekeurde providers."
+          },
+          "dot": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "DNS over TLS met certificaatvalidatie"
+          },
+          "dnssec": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "Lokale DNSSEC-validatie"
+          },
+          "plaintext_fallback": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "Onversleutelde fallback"
+          },
+          "ecs": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "EDNS Client Subnet"
+          },
+          "filtering": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "Inhoudsfiltering"
+          },
+          "query_logging": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "DNS-querylogging"
+          },
+          "llmnr": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "LLMNR"
+          },
+          "mdns": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "mDNS"
+          }
+        }
+      },
+      "nts": {
+        "type": "object",
+        "owner": "#18",
+        "provisional": true,
+        "description": "Tijdsynchronisatie uitsluitend via NTS (B5). Providers met een stabiele naam; bronnen en adressen verifieert en levert #18 (nog te verifiëren).",
+        "properties": {
+          "approved_providers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["timenl", "netnod", "ptb"]
+            },
+            "min_items": 1,
+            "max_items": 8,
+            "unique_items": true,
+            "override": "none",
+            "label": "Goedgekeurde NTS-providers"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["timenl", "netnod", "ptb"]
+            },
+            "min_items": 1,
+            "max_items": 8,
+            "unique_items": true,
+            "override": "subset",
+            "subset_of": "nts.approved_providers",
+            "label": "NTS-providers",
+            "description": "Lokaal alleen een keuze uit de goedgekeurde providers; het totaal aantal bronnen moet minimaal min_sources zijn."
+          },
+          "sources_per_provider": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "override": "none",
+            "label": "Bronnen per provider"
+          },
+          "min_sources": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 16,
+            "override": "not_below",
+            "label": "Minimaal aantal selecteerbare bronnen",
+            "description": "Lokaal alleen te verhogen (strenger)."
+          },
+          "nts_only": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "Uitsluitend NTS-geauthenticeerde bronnen"
+          },
+          "certificate_validation": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "Certificaatvalidatie NTS-KE"
+          },
+          "insecure_fallback": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "Onbeveiligde NTP-fallback"
+          }
+        }
+      },
+      "apt": {
+        "type": "object",
+        "owner": "#21",
+        "provisional": true,
+        "description": "Pakketvertrouwen op hoofdlijnen; details en goedgekeurde deploymentbronnen volgen in #21.",
+        "properties": {
+          "https_only": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "Pakketbronnen uitsluitend via HTTPS"
+          },
+          "signature_verification": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "Handtekeningverificatie"
+          },
+          "unauthorized_ppas": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "Ongeautoriseerde PPA's"
+          }
+        }
+      },
+      "updates": {
+        "type": "object",
+        "owner": "#22",
+        "provisional": true,
+        "description": "Automatische beveiligingsupdates op hoofdlijnen (#22).",
+        "properties": {
+          "security_updates": {
+            "type": "boolean",
+            "const": true,
+            "override": "locked",
+            "label": "Dagelijkse beveiligingsupdates (Ubuntu, Pro/ESM)"
+          },
+          "regular_updates": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "Automatische reguliere of externe updates"
+          },
+          "automatic_reboot": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "Automatische herstart"
+          }
+        }
+      },
+      "firewall": {
+        "type": "object",
+        "owner": "#9",
+        "provisional": true,
+        "description": "Firewallbeleid op hoofdlijnen (B8); regels en allowlist volgen in #9.",
+        "properties": {
+          "input_policy": {
+            "type": "string",
+            "const": "drop",
+            "override": "locked",
+            "label": "Standaardbeleid inkomend"
+          },
+          "output_policy": {
+            "type": "string",
+            "const": "drop",
+            "override": "locked",
+            "label": "Standaardbeleid uitgaand"
+          },
+          "forward_policy": {
+            "type": "string",
+            "const": "drop",
+            "override": "locked",
+            "label": "Standaardbeleid doorsturen"
+          },
+          "general_web_access": {
+            "type": "boolean",
+            "const": false,
+            "override": "locked",
+            "label": "Algemeen HTTP(S)-verkeer"
+          }
+        }
+      },
+      "limits": {
+        "type": "object",
+        "provisional": true,
+        "description": "Centraal vastgestelde grenswaarden. null betekent: nog niet vastgesteld door het eigenaar-issue; een gebruiker moet dan fail closed stoppen.",
+        "properties": {
+          "dns_failover_failures": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "nullable": true,
+            "override": "none",
+            "owner": "#17",
+            "label": "Mislukte DNS-controles vóór failover"
+          },
+          "dns_failback_successes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "nullable": true,
+            "override": "none",
+            "owner": "#17",
+            "label": "Geslaagde DNS-controles vóór failback"
+          },
+          "log_retention_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650,
+            "nullable": true,
+            "override": "none",
+            "owner": "#11",
+            "label": "Bewaartermijn logs (dagen)"
+          },
+          "min_free_disk_mib": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576,
+            "nullable": true,
+            "override": "none",
+            "owner": "#23",
+            "label": "Minimale vrije schijfruimte (MiB)"
+          }
+        }
+      },
+      "timeouts": {
+        "type": "object",
+        "provisional": true,
+        "description": "Centraal vastgestelde timeouts in seconden. null betekent: nog niet vastgesteld door het eigenaar-issue; een gebruiker moet dan fail closed stoppen.",
+        "properties": {
+          "dns_health_interval_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600,
+            "nullable": true,
+            "override": "none",
+            "owner": "#17",
+            "label": "Interval DNS-healthcontrole (s)"
+          },
+          "nts_sync_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "nullable": true,
+            "override": "none",
+            "owner": "#18",
+            "label": "Timeout NTS-synchronisatie (s)"
+          },
+          "validation_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "nullable": true,
+            "override": "none",
+            "owner": "#23",
+            "label": "Timeout eindvalidatie (s)"
+          }
+        }
+      }
+    }
+  }
+}

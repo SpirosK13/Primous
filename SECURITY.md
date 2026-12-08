@@ -48,6 +48,11 @@ behandeld.
   worden vastgepind op een volledige commit-SHA (handhaving: issue #5).
 - **Fail closed.** Bij twijfel stopt een script met een fout in plaats van een onveilige
   fallback te gebruiken.
+- **Configuratie is data, geen code** (gepland, [#14](https://github.com/SpirosK13/Primous/issues/14)).
+  Configuratie wordt nooit met `eval` of `source` verwerkt; de parser weigert
+  secretvelden, afzwakking van centrale beveiligingseisen en lokale configuratie die niet
+  van root is of door anderen schrijfbaar is. Werkstationspecifieke gegevens horen niet
+  in Git. Zie [docs/INTERFACES.md](docs/INTERFACES.md#configuratie-eigenaar-14).
 
 ## Bekende grenzen van de huidige versie
 

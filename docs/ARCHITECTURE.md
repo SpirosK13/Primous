@@ -13,6 +13,7 @@ en de bijbehorende issues; dit document verwijst ernaar en herhaalt ze niet voll
 | --- | --- |
 | `bootstrap.sh` | Eén script dat alle stappen uitvoert |
 | `files/nftables/inet-filter.rules` | Firewallregels die na `usg fix` worden geïnstalleerd |
+| `policy/bootstrap.schema.json`, `policy/defaults.json`, `lib/py/config.py`, `lib/config.sh` | Configuratieschema, centrale standaardwaarden en parser (#14); voorbereid, nog niet gebruikt door `bootstrap.sh` |
 | `tests/` | Unittests (bats), mocks en een CIS-controle voor de firewallregels |
 | `scripts/` | Ontwikkel- en releasetooling: documentatiecontroles, versiebeleid, releasegate en het bouwen van het distributiearchief |
 | `release/`, `.releaserc.json` | Configuratie en plugin voor semantic-release (versiebeleid, release notes, archief) en het herstel van een onvolledige release |
@@ -103,6 +104,24 @@ platformconfiguratie en goedgekeurde uitbreidingen.
 21. Gereedmelding voor deployment.
 
 De ontwikkelvolgorde van de issues wijkt hiervan af; zie Epic #6.
+
+### Configuratie (B9)
+
+Centraal beleid en werkstationspecifieke gewenste toestand zijn gescheiden
+([#14](https://github.com/SpirosK13/Primous/issues/14)). Schema, standaardwaarden en
+vergrendelde beveiligingseisen staan in Git onder `policy/`; de lokale gewenste
+configuratie (FQDN en toegestane overrides) staat in `/etc/primous/bootstrap.json`,
+alleen schrijfbaar door root. De parser `lib/py/config.py` (`python3 -I`) valideert
+strikt en weigert afzwakking van centrale eisen en secrets; bash leest waarden alleen
+NUL-afgesloten in via `lib/config.sh`, nooit als shellcode. Toegepaste en gevalideerde
+status staat niet in de configuratie maar in het rapport (#11) en de driftcontrole (#12).
+
+In de configuratiefase (stap 1 van de runtimevolgorde) wordt een opgeslagen of vooraf
+aangeleverde geldige configuratie hergebruikt, of interactief de FQDN gevraagd; de
+gewenste configuratie wordt getoond vóór de ene algemene bevestiging en opgeslagen via
+de herstelinterface van #10. Het contract staat in
+[INTERFACES.md](INTERFACES.md#configuratie-eigenaar-14). Schema, parser en tests zijn
+voorbereid; integratie in de orchestrator (#7) en atomair opslaan (#10) volgen.
 
 ### Goedgekeurde architectuurbesluiten
 
