@@ -1,9 +1,11 @@
-# shellcheck shell=bash
-# Gedeelde opzet voor de unittests van bootstrap.sh.
+# shellcheck shell=bash disable=SC2034 # variabelen worden gebruikt in tests/*.bats
+# Gedeelde opzet voor de unittests van bootstrap.sh en de modules.
 #
 # Elke test draait in een afgeschermde omgeving: PATH bevat alleen de
 # nep-commando's uit tests/mocks en een kleine set echte hulpprogramma's.
-# Echte apt-get, pro, usg en sudo kunnen dus nooit worden aangeroepen.
+# Echte apt-get, dpkg, pro, usg, nft, systemctl en sudo kunnen dus nooit worden
+# aangeroepen. Alle systeempaden wijzen via PRIMOUS_TEST_ROOT naar een testmap
+# (zie lib/core.sh, testhaken).
 
 setup_sandbox() {
     ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -12,7 +14,8 @@ setup_sandbox() {
     BIN="$BATS_TEST_TMPDIR/bin"
     mkdir -p "$BIN"
     local tool mock
-    for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch find date chmod grep awk; do
+    for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch find date chmod \
+        grep awk od cut getent flock mkdir paste sleep env; do
         ln -s "$(command -v "$tool")" "$BIN/$tool"
     done
     for mock in "$ROOT"/tests/mocks/*; do
@@ -23,19 +26,22 @@ setup_sandbox() {
     export MOCK_STATE="$BATS_TEST_TMPDIR/state"
     mkdir -p "$MOCK_STATE" "$BATS_TEST_TMPDIR/tmp"
     : >"$MOCK_LOG"
-
     export TMPDIR="$BATS_TEST_TMPDIR/tmp"
-    export PRIMOUS_TEST_NO_SUDO=1
-    export PRIMOUS_TEST_OS_RELEASE="$BATS_TEST_TMPDIR/os-release"
-    export PRIMOUS_TEST_REBOOT_REQUIRED="$BATS_TEST_TMPDIR/reboot-required"
-    export PRIMOUS_TEST_USG_DIR="$BATS_TEST_TMPDIR/usg"
-    mkdir -p "$PRIMOUS_TEST_USG_DIR"
+
+    # Testmap met markeringsbestand; niet schrijfbaar voor groep of anderen.
+    export PRIMOUS_TEST_ROOT="$BATS_TEST_TMPDIR/root"
+    mkdir -p "$PRIMOUS_TEST_ROOT"/etc "$PRIMOUS_TEST_ROOT"/var/lib/usg "$PRIMOUS_TEST_ROOT"/var/run
+    chmod 755 "$PRIMOUS_TEST_ROOT"
+    touch "$PRIMOUS_TEST_ROOT/.primous-test-root"
+    ETC="$PRIMOUS_TEST_ROOT/etc"
+    OS_RELEASE="$ETC/os-release"
+    REBOOT_REQUIRED="$PRIMOUS_TEST_ROOT/var/run/reboot-required"
+    USG_DIR="$PRIMOUS_TEST_ROOT/var/lib/usg"
+    RUN_DIR="$PRIMOUS_TEST_ROOT/run/primous"
 
     # Uitgangssituatie zoals USG die achterlaat: base chains met policy accept.
-    export PRIMOUS_TEST_NFT_DIR="$BATS_TEST_TMPDIR/etc"
-    mkdir -p "$PRIMOUS_TEST_NFT_DIR"
-    printf 'flush ruleset\ntable inet filter {}\ninclude "/etc/inet-filter.rules"\n' >"$PRIMOUS_TEST_NFT_DIR/nftables.conf"
-    cat >"$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" <<'RULES'
+    printf 'flush ruleset\ntable inet filter {}\ninclude "/etc/inet-filter.rules"\n' >"$ETC/nftables.conf"
+    cat >"$ETC/inet-filter.rules" <<'RULES'
 table inet filter {
 	chain input {
 		type filter hook input priority filter; policy accept;
@@ -43,9 +49,9 @@ table inet filter {
 	}
 }
 RULES
-    cp "$PRIMOUS_TEST_NFT_DIR/inet-filter.rules" "$MOCK_STATE/ruleset"
-    unset PRIMOUS_TEST_TTY
-    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$PRIMOUS_TEST_OS_RELEASE"
+    cp "$ETC/inet-filter.rules" "$MOCK_STATE/ruleset"
+    unset PRIMOUS_TEST_TTY SUDO_UID SUDO_USER
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$OS_RELEASE"
 }
 
 # Draait bootstrap.sh zonder terminal (stdin = /dev/null).
@@ -62,6 +68,14 @@ run_bootstrap_tty() {
 
 pro_attached() { touch "$MOCK_STATE/attached"; }
 usg_enabled() { touch "$MOCK_STATE/usg_enabled"; }
+
+# Tokenbestand met veilige rechten (600, eigenaar: de uitvoerende gebruiker).
+make_token() {
+    local file="$BATS_TEST_TMPDIR/token"
+    (umask 077 && printf '%s\n' "$1" >"$file")
+    chmod 600 "$file"
+    echo "$file"
+}
 
 # Was deze exacte aanroep gedaan?
 called() { grep -qxF -- "$1" "$MOCK_LOG"; }
@@ -94,6 +108,21 @@ not_in_file() {
 }
 
 no_apt_calls() { not_called_prefix "apt-get"; }
+
+# Inhoud van de testmap (zonder de lockmap), voor 'geen systeemwijzigingen'.
+root_digest() {
+    (cd "$PRIMOUS_TEST_ROOT" && find . -path ./run -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum)
+}
+
+# Geen enkele wijzigende aanroep en de testmap is ongewijzigd t.o.v. $1 (root_digest).
+assert_no_changes() {
+    no_apt_calls
+    not_called_prefix "pro attach"
+    not_called_prefix "pro enable"
+    not_called_prefix "usg "
+    not_called_prefix "nft -f"
+    [ "$(root_digest)" = "$1" ]
+}
 
 show_calls() {
     echo "--- aanroepen ---"

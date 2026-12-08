@@ -55,15 +55,15 @@ jobs:
             echo "::error::Het secret PRO_TOKEN ontbreekt in de environment ubuntu-pro (Settings → Environments)."
             exit 1
           fi
-          umask 077
-          printf '%s\n' "$PRO_TOKEN" > "$RUNNER_TEMP/pro-token"
+          # Secretbestand volgens het contract: eigenaar root, rechten 600 (docs/INTERFACES.md).
+          printf '%s\n' "$PRO_TOKEN" | sudo sh -c 'umask 077 && cat > "$1"' sh "$RUNNER_TEMP/pro-token"
 
       - name: bootstrap.sh (${{ inputs.mode }})
         env:
           MODE: ${{ inputs.mode }}
         run: |
-          args=(--pro-token-file "$RUNNER_TEMP/pro-token")
-          if [ "$MODE" = "fix" ]; then args+=(--yes); else args+=(--audit-only); fi
+          args=(--pro-token-file "$RUNNER_TEMP/pro-token" --yes)
+          if [ "$MODE" = "audit-only" ]; then args+=(--audit-only); fi
           sudo ./bootstrap.sh "${args[@]}" </dev/null
 
       - name: Controles na de hardening
@@ -95,4 +95,4 @@ jobs:
         if: always()
         run: |
           sudo pro detach --assume-yes || echo "::warning::Ontkoppelen mislukt; verwijder de machine op ubuntu.com/pro/dashboard."
-          rm -f "$RUNNER_TEMP/pro-token"
+          sudo rm -f "$RUNNER_TEMP/pro-token"
