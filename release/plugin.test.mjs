@@ -9,7 +9,8 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
@@ -26,7 +27,9 @@ import {
   decideReleaseType,
   gateExpectations,
   parseHeader,
+  prepare,
   repositoryWebUrl,
+  verifyDist,
   verifyRelease,
 } from "./plugin.mjs";
 import {
@@ -449,6 +452,25 @@ function fakeApi(releases, { failUpload, checks = [], runs = [] } = {}) {
   };
 }
 
+// Pakt een archief uit, past de inhoud aan en pakt het opnieuw in; geeft archief en
+// een daarbij passende controlesom (een consistent, maar gemanipuleerd assetpaar).
+function repack(archive, version, change) {
+  const dir = mkdtempSync(path.join(tmpdir(), "primous-repack-"));
+  try {
+    const name = `primous-${version}.tar.gz`;
+    writeFileSync(path.join(dir, "in.tar.gz"), archive);
+    mkdirSync(path.join(dir, "x"));
+    execFileSync("tar", ["-xzf", path.join(dir, "in.tar.gz"), "-C", path.join(dir, "x")]);
+    change(path.join(dir, "x", `primous-${version}`));
+    execFileSync("tar", ["--sort=name", "-czf", path.join(dir, name), "-C", path.join(dir, "x"), `primous-${version}`]);
+    const content = readFileSync(path.join(dir, name));
+    const digest = createHash("sha256").update(content).digest("hex");
+    return { archive: content, checksum: Buffer.from(`${digest}  ${name}\n`) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe("controle en herstel van een onvolledige release", () => {
   const repo = taggedRepo();
   after(() => rmSync(repo.base, { recursive: true, force: true }));
@@ -514,6 +536,89 @@ describe("controle en herstel van een onvolledige release", () => {
     assert.equal(result.state, "conflict");
     assert.match(result.problems[0], /sha256 \(id 3, status starter\)/);
     assert.deepEqual(api.calls, []);
+  });
+
+  // --- basisvalidatie van de vorige release (besluit M3) ---
+
+  test("controle (M3): complete release slaagt zonder historische releasegate", async () => {
+    const api = fakeApi(complete());
+    const validate = async () => assert.fail("historische validatie is bij een complete release niet nodig (M3)");
+    assert.equal((await check(api, { validate })).blocked, false);
+    assert.deepEqual(api.calls, [["download", archive], ["download", checksum]]);
+  });
+
+  test("controle (M3): ontbrekende release, ontbrekend archief of ontbrekende controlesom blokkeert", async () => {
+    for (const [assets, missing] of [
+      [null, [archive, checksum]],
+      [[asset(3, checksum)], [archive]],
+      [[asset(2, archive)], [checksum]],
+    ]) {
+      const releases = assets ? [{ id: 1, tag_name: "v0.2.0", draft: false, assets }] : [];
+      const api = fakeApi(releases);
+      const result = await check(api);
+      assert.equal(result.blocked, true);
+      assert.equal(result.state, "incomplete");
+      assert.deepEqual(result.missing, missing);
+      assert.deepEqual(api.writes(), []);
+    }
+  });
+
+  test("controle (M3): release die nog een concept is blokkeert", async () => {
+    const releases = complete();
+    releases[0].draft = true;
+    const result = await check(fakeApi(releases));
+    assert.equal(result.blocked, true);
+    assert.match(result.problems[0], /concept/);
+  });
+
+  test("controle (M3): onjuiste VERSION of gewijzigde inhoud blokkeert, ook met passende controlesom", async () => {
+    const changes = [
+      (dir) => writeFileSync(path.join(dir, "VERSION"), "0.2.1\n"),
+      (dir) => writeFileSync(path.join(dir, "bootstrap.sh"), "#!/bin/sh\necho gewijzigd\n"),
+    ];
+    for (const change of changes) {
+      const forged = repack(built.get(archive), "0.2.0", change);
+      const api = fakeApi([{
+        id: 1,
+        tag_name: "v0.2.0",
+        draft: false,
+        assets: [asset(2, archive, { content: forged.archive }), asset(3, checksum, { content: forged.checksum })],
+      }]);
+      const result = await check(api);
+      assert.equal(result.blocked, true);
+      assert.equal(result.state, "different");
+      assert.equal(result.problems.length, 2);
+      assert.deepEqual(api.writes(), []);
+    }
+  });
+
+  test("controle (M3): dubbele asset blokkeert", async () => {
+    const releases = complete();
+    releases[0].assets.push(asset(4, archive));
+    const result = await check(fakeApi(releases));
+    assert.equal(result.blocked, true);
+    assert.equal(result.state, "conflict");
+    assert.match(result.problems[0], /dubbele assets/);
+  });
+
+  test("controle (M3): onvoldoende gegevens van de GitHub API: blokkeren of falen, nooit doorlaten", async () => {
+    // Release zonder assetlijst telt als onvolledig, asset zonder status als conflict.
+    const noAssets = await check(fakeApi([{ id: 1, tag_name: "v0.2.0", draft: false }]));
+    assert.equal(noAssets.blocked, true);
+    const noState = complete();
+    delete noState[0].assets[0].state;
+    assert.equal((await check(fakeApi(noState))).state, "conflict");
+    // Een API-fout stopt de controle (de workflow faalt dan, er wordt niets gepubliceerd).
+    const failing = fakeApi(complete());
+    failing.listReleases = async () => {
+      throw new Error("GitHub API GET releases: 502");
+    };
+    await assert.rejects(check(failing), /502/);
+    const noDownload = fakeApi(complete());
+    noDownload.downloadAsset = async () => {
+      throw new Error("GitHub API GET asset: 404");
+    };
+    await assert.rejects(check(noDownload), /404/);
   });
 
   test("migratie (R12): v0.1.0 (handmatig, zonder assets, VERSION in de bron) blokkeert niet en wordt nooit hersteld", async () => {
@@ -632,6 +737,57 @@ describe("controle en herstel van een onvolledige release", () => {
     git(setup.work, "tag", "v0.2.0");
     git(setup.work, "push", "-q", "--tags", "origin", "main");
     assert.equal(await dryRun(setup), null);
+  });
+});
+
+describe("assets vóór publicatie controleren (review R19)", () => {
+  const repo = taggedRepo();
+  after(() => rmSync(repo.base, { recursive: true, force: true }));
+  const built = buildAssets({ cwd: repo.work, tag: "v0.2.0", version: "0.2.0" });
+  const [archive, checksum] = assetNames("0.2.0");
+  const dist = (files) => {
+    const dir = mkdtempSync(path.join(repo.base, "dist-"));
+    for (const [name, content] of Object.entries(files)) writeFileSync(path.join(dir, name), content);
+    return dir;
+  };
+  const sum = (content) => `${createHash("sha256").update(content).digest("hex")}  ${archive}\n`;
+
+  test("geldig archief met controlesom wordt geaccepteerd", () => {
+    verifyDist(dist({ [archive]: built.get(archive), [checksum]: built.get(checksum) }), "0.2.0");
+  });
+
+  test("ontbrekend archief, ontbrekende controlesom, extra of lege map: geweigerd", () => {
+    assert.throws(() => verifyDist(dist({ [checksum]: built.get(checksum) }), "0.2.0"), /verwacht precies/);
+    assert.throws(() => verifyDist(dist({ [archive]: built.get(archive) }), "0.2.0"), /verwacht precies/);
+    assert.throws(() => verifyDist(dist({}), "0.2.0"), /gevonden: niets/);
+    assert.throws(() => verifyDist(path.join(repo.base, "bestaat-niet"), "0.2.0"), /ontbreekt/);
+    const extra = { [archive]: built.get(archive), [checksum]: built.get(checksum), "primous-0.1.9.tar.gz": "oud" };
+    assert.throws(() => verifyDist(dist(extra), "0.2.0"), /verwacht precies/);
+  });
+
+  test("leeg of onleesbaar archief: geweigerd", () => {
+    assert.throws(() => verifyDist(dist({ [archive]: "", [checksum]: sum("") }), "0.2.0"), /leeg/);
+    assert.throws(() => verifyDist(dist({ [archive]: "geen gzip", [checksum]: sum("geen gzip") }), "0.2.0"), /onleesbaar/);
+  });
+
+  test("controlesom die niet bij het archief past: geweigerd", () => {
+    const wrong = { [archive]: built.get(archive), [checksum]: sum("iets anders") };
+    assert.throws(() => verifyDist(dist(wrong), "0.2.0"), /controlesom/);
+  });
+
+  test("VERSION die niet de te publiceren versie is: geweigerd", () => {
+    const forged = repack(built.get(archive), "0.2.0", (dir) => writeFileSync(path.join(dir, "VERSION"), "0.2.1\n"));
+    assert.throws(() => verifyDist(dist({ [archive]: forged.archive, [checksum]: forged.checksum }), "0.2.0"), /VERSION bevat '0.2.1'/);
+  });
+
+  test("prepare bouwt en controleert; een achtergebleven asset van een andere versie weigert de release", () => {
+    const context = { cwd: repo.work, env: {}, options: {}, logger: silent };
+    prepare({}, { ...context, nextRelease: { version: "0.2.0", gitHead: repo.sha } });
+    assert.deepEqual(readFileSync(path.join(repo.work, "dist", checksum)), built.get(checksum));
+    assert.throws(
+      () => prepare({}, { ...context, nextRelease: { version: "0.2.1", gitHead: repo.sha } }),
+      /verwacht precies primous-0\.2\.1\.tar\.gz/,
+    );
   });
 });
 
