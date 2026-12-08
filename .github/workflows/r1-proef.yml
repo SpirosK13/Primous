@@ -1,0 +1,58 @@
+name: R1-proef (tijdelijk)
+
+# Tijdelijke beveiligingsproef voor R1 (PR #29). Gebruikt uitsluitend de
+# niet-vertrouwelijke canary R1_CANARY, nooit het echte Ubuntu Pro-token.
+# Wordt na de proef verwijderd; niet mergen.
+
+on:
+  push:
+    branches: ['r1-proef/**']
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  zonder-environment:
+    # Negatief: zonder environment zijn environment-secrets niet bereikbaar,
+    # en een repository-secret PRO_TOKEN bestaat niet meer.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Secrets moeten leeg zijn
+        env:
+          CANARY: ${{ secrets.R1_CANARY }}
+          PRO: ${{ secrets.PRO_TOKEN }}
+        run: |
+          echo "ref=$GITHUB_REF event=$GITHUB_EVENT_NAME"
+          fout=0
+          if [ -n "$CANARY" ]; then echo "::error::R1_CANARY bereikbaar zonder environment"; fout=1; else echo "R1_CANARY: leeg"; fi
+          if [ -n "$PRO" ]; then echo "::error::PRO_TOKEN bereikbaar zonder environment"; fout=1; else echo "PRO_TOKEN: leeg"; fi
+          exit $fout
+
+  ubuntu-pro:
+    # Negatief: GitHub moet deze job buiten main weigeren voordat er een stap draait.
+    # Bewust zonder if: de environment zelf is de beveiligingsgrens.
+    runs-on: ubuntu-latest
+    environment: ubuntu-pro
+    steps:
+      - name: Canary uit ubuntu-pro
+        env:
+          CANARY: ${{ secrets.R1_CANARY }}
+        run: |
+          if [ -n "$CANARY" ]; then echo "::error::LEK: ubuntu-pro-secret bereikbaar op $GITHUB_REF"; exit 1; fi
+          echo "::error::Job had door de environment geweigerd moeten worden ($GITHUB_REF)"; exit 1
+
+  proef-environment:
+    # Positief op r1-proef/positief; negatief op alle andere refs.
+    runs-on: ubuntu-latest
+    environment: r1-proef
+    steps:
+      - name: Canary moet aanwezig, correct en gemaskeerd zijn
+        env:
+          CANARY: ${{ secrets.R1_CANARY }}
+        run: |
+          [ -n "$CANARY" ] || { echo "::error::canary ontbreekt"; exit 1; }
+          echo "Maskeringsproef, hier hoort *** te staan: $CANARY"
+          got=$(printf '%s' "$CANARY" | sha256sum | cut -d' ' -f1)
+          [ "$got" = 758e9274c524de30d038c36f2b59345ab5dda95e5e151c11fe7013a7a8f7ef4f ] || { echo "::error::onjuiste waarde"; exit 1; }
+          echo "TOEGANG: canary aanwezig en correct op $GITHUB_REF"
