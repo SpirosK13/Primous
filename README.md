@@ -12,7 +12,7 @@ Scripts om een Ubuntu-werkstation veilig op te zetten en bij te werken.
 
 | Script | Wat het doet |
 | --- | --- |
-| `bootstrap.sh` | Werkt het systeem bij (`apt update`, `upgrade`, `dist-upgrade`, `autoremove --purge`) en past daarna CIS Level 1 Workstation toe via de Ubuntu Security Guide. Vraagt zelf om sudo en meldt of een herstart nodig is. |
+| `bootstrap.sh` | Centrale orchestrator: controleert het systeem, vraagt één bevestiging, koppelt zo nodig Ubuntu Pro, werkt het systeem bij (`apt update`, `upgrade`, `dist-upgrade`, `autoremove --purge`) en past daarna CIS Level 1 Workstation toe via de Ubuntu Security Guide. Vraagt zelf om sudo en meldt of een herstart nodig is. De stappen staan in afzonderlijke modules; zie [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#huidige-situatie). |
 
 ## Installatie
 
@@ -32,14 +32,34 @@ release-tag een releasenummer en anders `ontwikkelversie (...)`.
 ## Gebruik
 
 ```bash
-./bootstrap.sh                 # updates + CIS Level 1 Workstation (vraagt bevestiging)
-./bootstrap.sh --audit-only    # updates + USG installeren + alleen CIS-controle, geen hardening
-./bootstrap.sh --skip-cis      # alleen updates
-./bootstrap.sh --yes           # zonder bevestiging (bijv. bij automatisering)
-./bootstrap.sh --pro-token-file ~/.pro-token   # Ubuntu Pro koppelen zonder vragen
-./bootstrap.sh --version       # versie tonen (zonder root)
-./bootstrap.sh --help          # hulp tonen (zonder root)
+./bootstrap.sh                   # volledige keten: Pro, updates, CIS Level 1 Workstation (vraagt bevestiging)
+./bootstrap.sh --yes             # zonder bevestiging (bijv. bij automatisering); controles blijven actief
+./bootstrap.sh --audit-only      # diagnose: Pro, updates en USG installeren, alleen CIS-controle, geen hardening
+./bootstrap.sh --module packages # precies één module (hier: alleen de apt-updates)
+./bootstrap.sh --module preflight  # alleen de systeemcontroles, wijzigt niets
+./bootstrap.sh --pro-token-file /root/pro-token   # Ubuntu Pro koppelen zonder vragen
+./bootstrap.sh --list-modules    # modules en vereisten tonen (zonder root)
+./bootstrap.sh --version         # versie tonen (zonder root)
+./bootstrap.sh --help            # hulp tonen (zonder root)
 ```
+
+Vóór iedere wijziging controleert het script het systeem (preflight) en toont het één
+overzicht van de beoogde wijzigingen met één bevestiging. Wijs je die af, dan verandert er
+niets. `--module` en `--audit-only` gelden nooit als volledige bootstrap. `--skip-cis` is
+verouderd en niet bedoeld voor normaal gebruik; het doet hetzelfde als
+`--module packages`.
+
+| Exitcode | Betekenis |
+| --- | --- |
+| 0 | Uitgevoerd, of bevestiging afgewezen (niets gewijzigd) |
+| 1 | Fout tijdens de uitvoering; de run is gestopt |
+| 2 | Ongeldig gebruik, of bevestiging nodig zonder terminal en zonder `--yes` (niets gewijzigd) |
+| 3 | Geweigerd in de preflight (niets gewijzigd) |
+| 4 | Er is al een andere Primous-uitvoering actief (niets gewijzigd) |
+
+Zolang nog niet alle fasen van de doelarchitectuur zijn geïmplementeerd, meldt een
+volledige run welke fasen `not_implemented` zijn en geldt die run niet als gevalideerde
+bootstrap.
 
 ## CIS Level 1 Workstation
 
@@ -49,20 +69,31 @@ onderdeel van Ubuntu Pro.
 
 ### Vereisten
 
-- Ubuntu 20.04, 22.04 of 24.04 LTS (huidige implementatie). Andere versies stoppen
-  vóór de updates; gebruik dan `--skip-cis`. Het goedgekeurde toekomstige beleid
-  (besluit B1) beperkt de ondersteuning tot versies die aantoonbaar aan alle eisen
-  voldoen; dat wordt in issue [#7](https://github.com/SpirosK13/Primous/issues/7) gerealiseerd.
-- Ubuntu Pro (gratis voor persoonlijk gebruik op maximaal 5 machines). Is het systeem nog niet gekoppeld, dan helpt het script daarbij:
-  - interactief: kiezen tussen koppelen via de browser (code voor ubuntu.com/pro/attach)
-    of een token invoeren (wordt niet getoond);
-  - automatisch: `--pro-token-file FILE` met alleen het token erin. Bewaar dat bestand
-    buiten deze repository en met rechten `600`.
+- Ubuntu 22.04 of 24.04 LTS, volgens de centrale lijst
+  [`policy/ubuntu-support.json`](policy/ubuntu-support.json) (besluit B1). Andere versies,
+  ook 20.04 (uitgesloten) en 26.04 (kandidaat, nog niet geverifieerd), worden vóór iedere
+  wijziging geweigerd.
+- Voldoende vrije schijfruimte (voorlopige grenzen in
+  [`policy/preflight.json`](policy/preflight.json)) en een consistente pakketstatus
+  (`dpkg --audit`).
+- Ubuntu Pro (gratis voor persoonlijk gebruik op maximaal 5 machines). Een bestaande
+  koppeling wordt hergebruikt. Is het systeem nog niet gekoppeld, dan helpt het script
+  daarbij, na de bevestiging:
+  - interactief: kiezen tussen koppelen via de browser (code voor ubuntu.com/pro/attach),
+    een token invoeren (wordt niet getoond) of stoppen;
+  - automatisch: `--pro-token-file FILE` met alleen het token erin. Het bestand moet van
+    root zijn, rechten `600` of `400` hebben en geen symlink zijn, bijvoorbeeld
+    `sudo sh -c 'umask 077 && cat > /root/pro-token'` (plak het token en sluit af met
+    Ctrl-D). Bewaar het buiten deze repository.
+
+  Zonder koppeling, zonder terminal en zonder tokenbestand stopt het script in de
+  preflight.
 
 ### Wat het script doet
 
-Vóór de updates controleert het script Ubuntu en Ubuntu Pro, koppelt zo nodig en vraagt
-om bevestiging. Daarna, na de updates:
+Vóór iedere wijziging controleert het script Ubuntu, de schijfruimte, de pakketstatus en
+Ubuntu Pro en vraagt het om bevestiging. Daarna koppelt het zo nodig Ubuntu Pro en volgen
+de updates en:
 
 1. `pro enable usg` (als dat nog niet aan staat)
 2. `apt install usg`
@@ -101,7 +132,8 @@ een pull request.
   auditd, kernelparameters) en heeft geen 'ongedaan maken'. Maak eerst een back-up of
   snapshot en test bij voorkeur eerst in een VM.
 - Begin met `--audit-only` om te zien wat er zou veranderen. `--audit-only` slaat alleen
-  de hardening (`usg fix`) over; de apt-updates en de installatie van USG gebeuren wel.
+  de hardening (`usg fix`) en de firewall over; de Pro-koppeling, de apt-updates en de
+  installatie van USG gebeuren wel. Het is een diagnose, geen volledige bootstrap.
 - Het profiel ligt vast: Primous past altijd het volledige profiel
   `cis_level1_workstation` toe, zonder tailoring.
 - Na de hardening is een herstart nodig.
