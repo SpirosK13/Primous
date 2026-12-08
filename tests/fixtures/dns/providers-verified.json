@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "owner": "#17",
+  "reference_date": "2026-12-08",
+  "description": "Testfixture: volledig geverifieerde fictieve providers (geen echte providerdata).",
+  "resolver": {
+    "definitive": null,
+    "definitive_decision": "M-DNS1",
+    "initial": "systemd-resolved"
+  },
+  "health": {
+    "signed_probe_name": ".",
+    "bogus_test_name": "bogus.example.net",
+    "bogus_test_name_decision": "M-DNS8"
+  },
+  "providers": [
+    {
+      "id": "alpha",
+      "name": "Alpha",
+      "tls_name": "dot.alpha.example.net",
+      "port": 853,
+      "jurisdiction": "NL",
+      "addresses": [
+        { "address": "11.0.0.1", "evidence": "verified", "source": "testfixture" },
+        { "address": "11.0.0.2", "evidence": "verified", "source": "testfixture" },
+        { "address": "2001:4860::1", "evidence": "verified", "source": "testfixture" }
+      ],
+      "properties": {
+        "dot": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "certificate_name": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "dnssec_passthrough": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_filtering": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_ecs": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_query_logging": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "european_jurisdiction": { "value": true, "evidence": "verified", "source": "testfixture" }
+      },
+      "open_decisions": [],
+      "notes": []
+    },
+    {
+      "id": "beta",
+      "name": "Beta",
+      "tls_name": "dot.beta.example.net",
+      "port": 853,
+      "jurisdiction": "LU",
+      "addresses": [
+        { "address": "11.0.1.1", "evidence": "verified", "source": "testfixture" },
+        { "address": "2001:4860::2", "evidence": "unconfirmed", "source": "testfixture" }
+      ],
+      "properties": {
+        "dot": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "certificate_name": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "dnssec_passthrough": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_filtering": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_ecs": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_query_logging": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "european_jurisdiction": { "value": true, "evidence": "verified", "source": "testfixture" }
+      },
+      "open_decisions": [],
+      "notes": []
+    },
+    {
+      "id": "gamma",
+      "name": "Gamma",
+      "tls_name": "dot.gamma.example.net",
+      "port": 853,
+      "jurisdiction": "DE",
+      "addresses": [
+        { "address": "11.0.2.1", "evidence": "verified", "source": "testfixture" }
+      ],
+      "properties": {
+        "dot": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "certificate_name": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "dnssec_passthrough": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_filtering": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_ecs": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_query_logging": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "european_jurisdiction": { "value": true, "evidence": "verified", "source": "testfixture" }
+      },
+      "open_decisions": [],
+      "notes": []
+    },
+    {
+      "id": "delta",
+      "name": "Delta",
+      "tls_name": "dot.delta.example.net",
+      "port": 853,
+      "jurisdiction": "DE",
+      "addresses": [
+        { "address": "11.0.3.1", "evidence": "verified", "source": "testfixture" }
+      ],
+      "properties": {
+        "dot": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "certificate_name": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "dnssec_passthrough": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_filtering": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "no_ecs": { "value": false, "evidence": "verified", "source": "testfixture: stuurt ECS mee" },
+        "no_query_logging": { "value": true, "evidence": "verified", "source": "testfixture" },
+        "european_jurisdiction": { "value": true, "evidence": "verified", "source": "testfixture" }
+      },
+      "open_decisions": ["M-DNS4"],
+      "notes": []
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Eén ronde van de DNS-health-check (#17), gestart door primous-dns-health.service.
+# Laadt de gedeelde bibliotheken als ze aanwezig zijn; ontbreekt een integratie (#7 lock,
+# #10 back-up, #11 logging, #14 configuratie), dan meldt dns_health_run not_implemented en
+# eindigt het script met exitcode 1 (fail closed).
+set -euo pipefail
+
+PRIMOUS_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+export PRIMOUS_ROOT
+
+for lib in log lock config backup; do
+    if [[ -f "$PRIMOUS_ROOT/lib/$lib.sh" ]]; then
+        # shellcheck source=/dev/null
+        source "$PRIMOUS_ROOT/lib/$lib.sh"
+    fi
+done
+# shellcheck source=lib/dns.sh
+source "$PRIMOUS_ROOT/lib/dns.sh"
+
+dns_health_run

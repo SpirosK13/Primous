@@ -170,6 +170,28 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - Grenswaarden en timeouts staan onder `limits` en `timeouts`; de waarden komen van de
   eigenaar-issues (#7, #17, #18, #23).
 
+## DNS (eigenaar #17)
+
+> **Status:** voorbereid op de branch van [#17](https://github.com/SpirosK13/Primous/issues/17);
+> niet beschikbaar op `main`. Ontwerp, providerverificatie en beslispunten:
+> [DNS.md](DNS.md).
+
+- `lib/dns.sh` (laden met `source`, zonder bijwerkingen):
+
+  | Functie | Contract |
+  | --- | --- |
+  | `dns_initial_apply` | Initiële DNS-modus voor de minimale veilige netwerkvoorbereiding: systemd-resolved met strikte DoT en `DNSSEC=yes` naar de hoogst geprioriteerde activeerbare en bereikbare provider, per-link DNS geneutraliseerd. Back-up en atomair schrijven via #10, validatie na herladen, herstel bij falen. Niet-nul bij iedere fout; nooit een andere of onversleutelde fallback |
+  | `dns_initial_validate` | Alleen lezen. Registreert de controles `dns.config`, `dns.resolv_conf`, `dns.per_link`, `dns.dnssec_local`, `dns.dnssec_bogus` (kritiek) en `dns.avahi` (waarschuwing). Niet-nul bij een kritieke afwijking |
+  | `dns_health_run` | Eén ronde van `primous-dns-health`: lock `primous` niet-blokkerend, probe, hysterese, eventueel wissel. 0 bij gezond of overgeslagen, 1 bij kritiek |
+
+- Alleen de veilige initialisatie van #18 roept `dns_initial_apply` en
+  `dns_initial_validate` aan (B5); andere modules niet. Een fout door een klokprobleem
+  (certificaat of handtekening nog niet of niet meer geldig) is voor #18 een kloksignaal.
+- Ontbreekt een integratiefunctie van #7, #10, #11 of #14, dan melden deze functies
+  `not_implemented` en geven niet-nul terug.
+- Toestand: `/var/lib/primous/dns/state.json` (`0600`): actieve provider, tellers per
+  provider en uitvalstatus. Alleen door `lib/dns.sh` geschreven.
+
 ## Netwerkbestemmingen en firewall-allowlist (eigenaar allowlist: #9)
 
 - Iedere module die uitgaand verkeer nodig heeft, levert `policy/network/<module>.json`:

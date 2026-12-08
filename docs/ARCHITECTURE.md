@@ -148,6 +148,12 @@ De volledige tekst van de besluiten staat in Epic #6.
 | Versiebeheer en releases | [#4](https://github.com/SpirosK13/Primous/issues/4) |
 | Rulesets en Actions-beleid | [#5](https://github.com/SpirosK13/Primous/issues/5) |
 
+### Moduleontwerpen
+
+| Module | Ontwerp | Status |
+| --- | --- | --- |
+| DNS (#17) | [DNS.md](DNS.md) | Voorbereidend op een eigen branch; niet op `main` |
+
 ### Buiten scope
 
 Het toekomstige platform zelf, serverprofielen, andere distributies, een algemeen
