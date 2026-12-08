@@ -16,6 +16,8 @@ case "${1:-}" in
             echo "pro attach: mislukt" >&2
             exit 1
         fi
+        # Omgeving van het subproces bewaren: het token mag daar nooit in staan.
+        env >"$MOCK_STATE/attach_env"
         if [[ "${2:-}" == "--attach-config" ]]; then
             cp "$3" "$MOCK_STATE/attach_config"
             stat -c '%a' "$3" >"$MOCK_STATE/attach_config_mode"

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "provisional": true,
+  "min_free_mib": {
+    "/": 2048,
+    "/var": 4096,
+    "/boot": 300
+  }
+}

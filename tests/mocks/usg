@@ -24,7 +24,7 @@ if has audit_error; then
 fi
 has audit_no_report && exit 0
 
-dir="$PRIMOUS_TEST_USG_DIR"
+dir="$PRIMOUS_TEST_ROOT/var/lib/usg"
 touch "$dir/usg-report-test.html"
 has audit_html_only && exit 0
 
