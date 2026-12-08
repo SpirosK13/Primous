@@ -22,6 +22,7 @@ make_repo() {
     local repo="$1"
     mkdir -p "$repo/files/nftables" "$repo/tests" "$repo/scripts"
     cp "$ROOT/bootstrap.sh" "$ROOT/.gitattributes" "$ROOT/LICENSE" "$repo/"
+    cp -r "$ROOT/lib" "$ROOT/modules" "$ROOT/policy" "$repo/"
     cp "$ROOT/files/nftables/inet-filter.rules" "$repo/files/nftables/"
     cp "$ROOT/scripts/build-dist.sh" "$repo/scripts/"
     printf 'test\n' >"$repo/tests/x.bats"
@@ -126,6 +127,7 @@ make_repo() {
 @test "version: buiten Git zonder VERSION toont 'onbekend'" {
     mkdir -p "$WORK/los"
     cp "$ROOT/bootstrap.sh" "$WORK/los/"
+    cp -r "$ROOT/lib" "$WORK/los/"
     run "$WORK/los/bootstrap.sh" --version
     [ "$status" -eq 0 ]
     [ "$output" = "onbekend" ]
@@ -142,6 +144,10 @@ make_repo() {
     [[ "$output" == *"primous-0.2.0/VERSION"* ]]
     [[ "$output" == *"primous-0.2.0/bootstrap.sh"* ]]
     [[ "$output" == *"primous-0.2.0/files/nftables/inet-filter.rules"* ]]
+    [[ "$output" == *"primous-0.2.0/lib/core.sh"* ]]
+    [[ "$output" == *"primous-0.2.0/lib/py/policy.py"* ]]
+    [[ "$output" == *"primous-0.2.0/modules/preflight.sh"* ]]
+    [[ "$output" == *"primous-0.2.0/policy/ubuntu-support.json"* ]]
     [[ "$output" != *"tests/"* ]]
     [[ "$output" != *"scripts/"* ]]
     [[ "$output" != *".gitattributes"* ]]

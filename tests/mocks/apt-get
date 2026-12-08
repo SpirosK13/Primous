@@ -1,3 +1,8 @@
 #!/usr/bin/env bash
-# Nep-'apt-get' voor de unittests: legt alleen de aanroep vast.
+# Nep-'apt-get' voor de unittests: legt de aanroep vast. Toestand: apt_fail
+# (inhoud = woord, bijv. 'dist-upgrade'; een aanroep met dat woord mislukt met code 100).
 printf 'apt-get %s\n' "$*" >>"$MOCK_LOG"
+if [[ -f "$MOCK_STATE/apt_fail" && " $* " == *" $(cat "$MOCK_STATE/apt_fail") "* ]]; then
+    exit 100
+fi
+exit 0
