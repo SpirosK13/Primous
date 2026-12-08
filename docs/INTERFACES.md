@@ -255,6 +255,154 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `/var/lib/primous/pending-revalidation` en voert die uit via een systemd-oneshot-dienst;
   die gebruikt dezelfde `validate`-functies en de lock `primous`.
 
+## Drift en idempotentie (eigenaar #12)
+
+> **Gepland.** Voorbereid op de branch van
+> [#12](https://github.com/SpirosK13/Primous/issues/12) (`feat/issue-12-drift`); niet op
+> `main`. De orchestratie is geïmplementeerd in `lib/drift.sh`, `lib/py/drift.py` en de
+> haken in `bootstrap.sh`, en getest met een testdubbel (`tests/drift.bats`). Nog geen
+> module in de keten levert de driftinterface; zolang dat zo is, gedraagt iedere module
+> zich zoals voorheen (`apply` en `validate`). Dit contract vervangt de voorstellen M15a
+> (#15) en M16h (#16) en de driftsubcommando's van #21 en #22, die hierop worden
+> afgestemd (zie [Rebasepunten](#rebasepunten-per-module)).
+
+Uitgangspunt: iedere volledige uitvoering brengt de beheerde configuratie opnieuw naar de
+gewenste toestand (B4, Epic #6). Er is geen permanente driftservice, geen eigen lock en
+geen verplichte checkpoint-hervatting. Wie wat beheert, staat in de eigenaarschapsmatrix
+van Epic #6; #12 beheert zelf geen systeemconfiguratie.
+
+### Driftinterface per module
+
+Optioneel in het modulecontract van #7; verplicht voor de configuratiemodules bij hun
+integratie: #9, #14–#18, #21 en #22. Beide eerste functies zijn samen verplicht; één van
+de twee is een contractfout (preflight, exitcode 3).
+
+| Functie | Contract |
+| --- | --- |
+| `mod_<id>_drift` | Alleen lezen. Per afwijking één regel op stdout: `drift<TAB><controle><TAB><detail>` (corrigeerbaar binnen de beheerde scope) of `conflict<TAB><controle><TAB><detail>` (onverenigbaar, bijvoorbeeld een deploymentregel die het basisbeleid tegenspreekt; wordt nooit automatisch gecorrigeerd of verwijderd). Exitcode 0: geen regels; 1: minstens één regel; 2: niet te bepalen |
+| `mod_<id>_managed_paths` | Logische absolute paden (zonder het testvoorvoegsel van `core_path`), één per regel: alle bestanden die `apply` kan schrijven. Dezelfde paden registreert de module vóór het schrijven bij #10 |
+| `mod_<id>_preserved_paths` | Optioneel. Paden die de module leest maar nooit wijzigt, zoals deploymentuitbreidingen (`/etc/primous/network.d/deploy_*.json`, #9). `*` mag alleen in de laatste padcomponent |
+
+- `<controle>`: `[a-z0-9_]{1,64}` (een bevinding-ID met `-` wordt `_`, zoals bij het
+  rapport). `<detail>`: hoogstens 500 tekens, geen tabs of andere stuurtekens, nooit
+  secrets. Paden: alleen `A–Z a–z 0–9 . _ @ + -` per component, geen `.` of `..`.
+- Uitvoer die hier niet aan voldoet, of een exitcode die niet bij de regels past (0 met
+  regels, 1 zonder regels, iets anders dan 0, 1 of 2), geldt als **niet te bepalen** (fail
+  closed).
+- `drift` beschrijft de **volledige** gewenste toestand van de module, ook de actieve
+  toestand (geladen ruleset, actieve hostname, ingeschakelde timer). De orchestrator slaat
+  `apply` over als er geen drift is; wat `drift` niet ziet, wordt dan niet gecorrigeerd.
+- `apply` blijft idempotent: het schrijft alleen bij verschil (`atomic_write` van #10) en
+  herstart of herlaadt diensten alleen na een wijziging.
+- `password` (#19) en `luks` (#20) hebben **nooit** een driftinterface: credentials
+  worden alleen op verzoek of bij verlopen status gewijzigd, nooit als driftcorrectie. De
+  preflight weigert zo'n module (exitcode 3).
+
+### Orchestratie
+
+`bootstrap.sh` roept de haken van `lib/drift.sh` buiten een conditionele context aan
+(zoals de modulefuncties, zie het modulecontract); de bibliotheek controleert dat errexit
+werkt en geeft anders "niet te bepalen".
+
+1. **Preflight** (alleen lezen, `drift_preflight`, na de `preflight` van de modules):
+   volledige interface; geen USG-fix (`cis`) na een driftbewuste module (B10); beheerde
+   en behouden paden overlappen niet; een eerdere onvolledige uitvoering (zie
+   [Herstart](#herstart-na-een-gedeeltelijke-of-mislukte-uitvoering)); een eerste
+   driftbeoordeling. Een `conflict` stopt de run met exitcode 3 vóór iedere wijziging;
+   de bevindingen staan in de uitvoer. "Niet te bepalen" is hier alleen een melding.
+2. **Overzicht** (`drift_plan`): per driftbewuste module het aantal afwijkingen, vóór de
+   ene bevestiging. Deze beoordeling ligt vóór de USG-fix en is dus voorlopig.
+3. **Begin** (`drift_run_begin`, alleen als er een overzicht was, dus nooit bij een
+   alleen-lezende uitvoering zoals `--module preflight`): markering
+   `/var/lib/primous/drift/in-progress` (`run_id`, `mode`, `started`; atomair, `0600`, map
+   `0700`).
+4. **Per module op haar plaats in de keten** (`drift_run_module`), dus na de USG-fix en de
+   baseline-audit (#8, B10):
+
+   | Situatie | Gedrag |
+   | --- | --- |
+   | Geen driftinterface | `apply` en `validate`, zoals voorheen |
+   | Geen drift (0) | `apply` overgeslagen: niets herschreven, geen herstart; `validate` |
+   | Drift (1, alleen `drift`) | Momentopname van de behouden paden; `apply`; iedere bij #10 geregistreerde wijziging moet een beheerd pad zijn; de behouden paden zijn ongewijzigd; opnieuw `drift`, dat 0 moet geven; `validate` |
+   | `conflict` of niet te bepalen (2) | Kritiek: niets gecorrigeerd, de run stopt met exitcode 1 (herstel via #10) |
+
+   Elke afwijking van de laatste drie controles bij drift is kritiek (exitcode 1).
+5. **Einde** (`drift_run_end`, alleen na een geslaagde keten):
+   `/var/lib/primous/runs/<run-id>/drift.json` en de markering wordt verwijderd. Bij een
+   afgebroken run blijft `drift.tsv` (de registraties tot dan) naast de markering staan.
+
+`drift.json` (`schema_version` 1, root-only) bevat `run_id`, `mode`, `generated_at`,
+`report_integration` (`not_implemented` tot #11), `previous_run` (`run_id`, `recovery`:
+`none`, `restored`, `restore_failed`, `unknown` of `invalid`) en per module `module`,
+`before` (`none`, `drift`, `unknown`, `unsupported`), `action` (`skipped`, `corrected`,
+`applied`, `failed`), `after` (`none`, `drift`, `unknown`, `n/a`) en `findings[]` (`kind`,
+`check`, `detail`).
+
+### Herstart na een gedeeltelijke of mislukte uitvoering
+
+- Staat de markering er bij een nieuwe uitvoering nog, dan is de vorige uitvoering niet
+  volledig afgerond. De preflight meldt dat met de herstelstatus van die uitvoering volgens
+  #10 (`backup_run_status RUN_ID`, of anders `backup.py status --run-id`); zonder #10 is
+  de status `unknown`. Een ongeldige markering geldt als onvolledige uitvoering.
+- Een volledige uitvoering gaat door: iedere driftbewuste module beoordeelt haar toestand
+  opnieuw en corrigeert binnen de beheerde scope. Is het herstel van #10 onvolledig
+  (`restore_failed`), dan meldt de uitvoering uitdrukkelijk dat onderdelen buiten de
+  beheerde scope handmatig hersteld moeten worden.
+- `--module` na `restore_failed` weigert in de preflight (exitcode 3): alleen een volledige
+  uitvoering kan dan een consistente toestand herstellen.
+- De markering verdwijnt alleen na een geslaagde keten.
+
+### Lock en geen permanente dienst
+
+- Driftcorrectie draait uitsluitend binnen een uitvoering van `bootstrap.sh` die de lock
+  `primous` van #7 houdt; `lib/drift.sh` controleert dat via `lock_holder` (PID en
+  run-ID) en weigert anders. #12 neemt geen eigen lock en is geen achtergrondtaak.
+- Geen systemd-unit, timer of cron voor drift. De expliciete uitzonderingen van Epic #6
+  (DNS-health-timer #17, Chrony en unattended-upgrades als systeemdiensten, eenmalige
+  hervalidatie #24) coördineren via de lock van #7.
+
+### Rebasepunten per module
+
+| Issue | Aanpassing bij de rebase op dit contract |
+| --- | --- |
+| #7 | Geen code. In [Locking](#locking-en-coördinatie-eigenaar-7) staat "driftcorrectie #12" nog als achtergrondtaak; dat vervalt. Keten-ID's `apt_sources` en `auto_updates` versus module-ID's `apt` (#21) en `updates` (#22) gelijktrekken |
+| #8 | `cis_baseline` als module vóór iedere driftbewuste module; `DRIFT_HARDENING_MODULES` in `lib/drift.sh` blijft `cis` (de enige `usg fix`). USG-wijzigingen aan beheerde bestanden (bijv. de firewall, M8-5) verschijnen als drift en worden gecorrigeerd |
+| #9 | `mod_firewall_drift` (bestanden en de **actieve** tabel `inet filter` tegen de gegenereerde ruleset), `mod_firewall_managed_paths` (`/etc/nftables.conf`, `/etc/inet-filter.rules`), `mod_firewall_preserved_paths` (`/etc/primous/network.d/deploy_*.json`); een ongeldige of onverenigbare uitbreiding als `conflict`. `apply` schrijft alleen bij verschil |
+| #10 | Nieuw: `backup_registered_paths MODULE` (logische paden die de module in deze uitvoering registreerde, één per regel) en `backup_run_status RUN_ID` (bash-laag op `backup.py status`). Zonder `backup_registered_paths` faalt iedere correctie (`not_implemented`). Herstelhaak `mod_<id>_post_restore` (M16e) blijft van #10 |
+| #11 | `drift.json` wordt de rapportsectie `drift` (`report.py section`); per driftbewuste module een kritieke controle `drift_<module>` |
+| #14 | Geen eigen configuratiesleutels voor #12. Een gewijzigde lokale gewenste toestand verschijnt bij de module als drift |
+| #15 | `mod_locale_drift` en `mod_locale_managed_paths` voldoen; modi `-` wordt `full` bij de integratie. M15a vervalt |
+| #16 | `mod_fqdn_drift` en `mod_fqdn_managed_paths` voldoen. M16h vervalt; `mod_fqdn_post_restore` gaat naar #10 (M16e) |
+| #17, #18 | `mod_dns_*` en `mod_nts_*` leveren de interface; de status van de DNS-health-timer en van Chrony hoort bij `drift` |
+| #21, #22 | Bash-laag `mod_apt_drift`/`mod_updates_drift`: JSON van `drift` omzetten naar regels (`-` → `_`); `managed-paths` van NUL naar één pad per regel (paden met een regeleinde weigeren). Goedgekeurde deploymentbronnen (M-APT9) als `preserved_paths`; onveilige opties in bestanden van derden (M-APT12) als `conflict` |
+| #19, #20 | Geen driftinterface (zie boven) |
+| #23 | `drift.json` (of de sectie `drift`) is invoer voor de eindvalidatie: `action` `failed` is nooit `validated` |
+| #24 | Hervalidatie mag `mod_<id>_drift` alleen-lezend gebruiken, zonder correctie |
+
+### Beslispunten drift
+
+- **(M12-1)** Eén driftformaat: regels `drift`/`conflict` met exitcode 0/1/2 (bash), in
+  plaats van JSON per module. JSON-uitvoer van Python-hulpprogramma's wordt in de module
+  omgezet.
+- **(M12-2)** Geen drift: `apply` overslaan (nu). Alternatief: altijd `apply`, waarbij de
+  module zelf ongewijzigde bestanden niet herschrijft.
+- **(M12-3)** Een `conflict` stopt de run (preflight exitcode 3, of exitcode 1 als het pas
+  na de USG-fix optreedt). Alternatief: alleen de onverenigbare uitbreiding overslaan en
+  waarschuwen.
+- **(M12-4)** Herstart: een volledige uitvoering na `restore_failed` gaat door met een
+  expliciete melding; `--module` weigert. Alternatief: ook de volledige uitvoering weigeren
+  tot handmatig herstel.
+- **(M12-5)** De scopecontrole steunt op de registraties van #10; zonder #10 faalt iedere
+  correctie.
+- **(M12-6)** Plaats en bewaartermijn van `drift.json` en de markering (nu
+  `/var/lib/primous/runs/<run-id>/` en `/var/lib/primous/drift/`, geen opruiming) tot de
+  rapportintegratie van #11.
+- **(M12-7)** `--audit-only` voert geen driftbeoordeling uit. Alternatief: een
+  alleen-lezend driftoverzicht als diagnose.
+- **(M12-8)** De voorafgaande beoordeling in de preflight ligt vóór de USG-fix; de
+  definitieve beoordeling gebeurt bij de module. Of het overzicht dat onderscheid
+  nadrukkelijker moet tonen, is aan de maintainer.
+
 ## Secrets (eigenaar per secret: #7 Pro-token, #19 wachtwoord, #20 LUKS)
 
 - Secrets nooit in argumenten, omgevingsvariabelen van subprocessen, configuratie, logs of
@@ -332,3 +480,4 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 - **(M8)** Een `--pro-token-file` moet eigendom zijn van root (contract Secrets); een
   tokenbestand van de gewone gebruiker wordt nu geweigerd.
 - **(M9)** Exitcode 2 als een bevestiging nodig is zonder terminal en zonder `--yes`.
+- Beslispunten van #12 (drift): zie [Beslispunten drift](#beslispunten-drift).

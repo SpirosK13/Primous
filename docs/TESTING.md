@@ -28,6 +28,12 @@ uitbreidingen. Lokale commando's staan in
   Pro-token nooit in argumenten, de omgeving van subprocessen of de uitvoer; de lock
   (tweede uitvoering geweigerd met exitcode 4, geen verouderde lock); de afscherming van
   de testhaken; het modulecontract.
+- `tests/drift.bats` (branch van #12, niet op `main`): de driftorkestratie met een
+  testdubbel (`tests/fixtures/drift/module.sh`) in een kopie van de repository: herhaalde
+  volledige run zonder herschrijven of dubbele regels, correctie van beheerde drift, behoud
+  van deploymentuitbreidingen, onverenigbare regels, scopecontrole, niet te bepalen drift,
+  herstart na een mislukte run, lock, credentialmodules, ketenvolgorde, geen permanente
+  dienst, en `lib/drift.sh` en `lib/py/drift.py` los.
 - `tests/policy.bats`: de lezer van het centrale beleid (`lib/py/policy.py`), ook met
   ongeldige invoer (dubbele of onbekende sleutels, `NaN`, niet-LTS-versies, symlinks).
 - Iedere test maakt een eigen testmap met het markeringsbestand `.primous-test-root` en
