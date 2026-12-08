@@ -269,6 +269,32 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `pro attach --attach-config`, dat na gebruik altijd wordt verwijderd. Tot #11 er is,
   gaat het token nooit naar een log; registratie bij de logredactie volgt met #11.
 
+## Gebruikerswachtwoord (eigenaar #19)
+
+Verfijning door #19; voorbereid op branch `feat/issue-19-password`, niet op `main`.
+Werking en beslispunten: [ARCHITECTURE.md](ARCHITECTURE.md#module-password-gebruikerswachtwoord-19).
+
+- Module `modules/password.sh`, ID `password`, `requires`: `cis`.
+- Invoer van de orchestrator (naast de runtimecontext; `readonly`, geëxporteerd):
+
+  | Variabele | Betekenis | Voorgestelde optie (#7) |
+  | --- | --- | --- |
+  | `PRIMOUS_PASSWORD_CHANGE` | `1` bij een expliciet verzoek, anders `0` | `--change-password` |
+  | `PRIMOUS_PASSWORD_FILE` | Absoluut pad naar het beveiligde wachtwoordbestand (alleen het pad, nooit de inhoud) | `--password-file FILE` |
+
+- Wachtwoordbestand: absoluut pad; geopend met `O_NOFOLLOW` en gecontroleerd met `fstat`
+  op de geopende descriptor: regulier bestand, eigenaar root, modus `0600` of `0400`,
+  één harde link; bovenliggende map van root en niet schrijfbaar voor groep of anderen.
+  Inhoud: één regel (afsluitend regeleinde toegestaan), niet leeg, maximaal 512 bytes,
+  geen stuurtekens, geldige UTF-8.
+- Rapportcontroles (`report.py check --module password`): `user`, `status`,
+  `pam_enforce_for_root` (kritiek bij een verzoek of wijziging, anders waarschuwing),
+  `change` (alleen bij een verzoek of wijziging) en `aging` (waarschuwing).
+- Geen `backup_register` voor `/etc/shadow` (beslispunt M-PW2).
+- Testhaken: paden via `PRIMOUS_TEST_ROOT` (`/etc/passwd`, `/etc/shadow`,
+  `/etc/login.defs`, `/etc/pam.d`, `/etc/security`, `/dev/tty`) en de dag via
+  `PRIMOUS_TEST_TODAY`, die alleen meetelt als `PRIMOUS_TEST_ROOT` gezet is.
+
 ## Ondersteunde Ubuntu-versies (eigenaar #7, B1)
 
 - Eén bestand `policy/ubuntu-support.json`:

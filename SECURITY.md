@@ -55,5 +55,10 @@ behandeld.
 - De huidige firewall staat alle nieuwe uitgaande verbindingen toe. Een strikt
   default-deny-beleid voor uitgaand verkeer is gepland in
   [#9](https://github.com/SpirosK13/Primous/issues/9).
+- Een wachtwoordwijziging van de oorspronkelijke gebruiker via PAM is **gepland** in
+  [#19](https://github.com/SpirosK13/Primous/issues/19) en nog niet beschikbaar. Het
+  ontwerp (wachtwoord alleen via stdin, beveiligd wachtwoordbestand, stoppen als het
+  PAM-beleid niet voor root wordt afgedwongen) staat in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#module-password-gebruikerswachtwoord-19).
 
 Zie [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) voor de geplande beveiligingsarchitectuur.

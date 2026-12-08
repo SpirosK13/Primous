@@ -137,6 +137,8 @@ een pull request.
 - Het profiel ligt vast: Primous past altijd het volledige profiel
   `cis_level1_workstation` toe, zonder tailoring.
 - Na de hardening is een herstart nodig.
+- Het wijzigen van het wachtwoord van de oorspronkelijke gebruiker is **gepland**
+  ([#19](https://github.com/SpirosK13/Primous/issues/19)) en nog niet beschikbaar.
 
 ## Documentatie
 

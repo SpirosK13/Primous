@@ -160,3 +160,41 @@ herstarten en het dagelijkse werk controleren.
   als voorwaarde voor een release.
 - **Moduletests**: elk functioneel issue van Epic [#6](https://github.com/SpirosK13/Primous/issues/6)
   levert eigen positieve en negatieve tests.
+
+### Gebruikerswachtwoord (#19)
+
+> **Voorbereid op branch `feat/issue-19-password`.** Niet beschikbaar op `main`.
+
+**Unittests** (`tests/password.bats`, draaien in de check `bats`): `modules/password.sh`
+met testdoubles: een nep-`chpasswd` (`tests/mocks/password/`) en stubs voor `lib/log.sh`
+en `lib/py/report.py` (`tests/password/`). De sandbox bevat geen echt `chpasswd` of
+`passwd`; de setup controleert dat. Gedekt: contract (geen bijwerkingen bij `source`),
+juiste gebruiker en weigering van root, systeemaccounts, accounts zonder loginshell,
+niet-lokale, ambigue en inconsistente gebruikers; geldig wachtwoord behouden, vrijwillig
+verzoek, verlopen wachtwoord (veld 3 = 0, maximum, inactiviteit), USG-verouderingsprognose;
+verborgen invoer met bevestiging, ontbrekende invoer, `--yes`; alle controles van het
+wachtwoordbestand; PAM-configuratie zonder `enforce_for_root`, met `enforcing=0`, met een
+niet-verplichte module of zonder `pam_pwquality`; PAM-afwijzing en een succesmelding zonder
+bijgewerkte `/etc/shadow` (foutinjectie); andere accounts ongewijzigd. Secretafscherming:
+het testwachtwoord komt niet voor in argv, de omgeving en de commandoregel van het
+ouderproces van `chpasswd`, het log, het rapport of de uitvoer.
+
+**Gepland, VM-scenario's via [#25](https://github.com/SpirosK13/Primous/issues/25)**
+(22.04 en 24.04, nog niet uitvoerbaar). Ieder scenario legt vóór de test `/etc/shadow`
+vast en vergelijkt de regels van alle andere accounts daarna byte voor byte:
+
+1. **PAM-afdwinging na `usg fix`:** als root via `chpasswd` (stdin) achtereenvolgens een
+   te kort wachtwoord, een woordenboekwoord en een van de laatste 24 wachtwoorden voor een
+   testgebruiker: telkens exitcode ongelijk aan 0 en `/etc/shadow` ongewijzigd; daarna een
+   geldig wachtwoord: succes. Met auditd-regels op `execve` wordt aangetoond dat het
+   wachtwoord niet in procesargumenten voorkomt.
+2. **Controle zonder hardening:** hetzelfde op een ongeharde VM; het zwakke wachtwoord
+   wordt dan geaccepteerd. Dit bewijst dat scenario 1 het beleid meet.
+3. **Module via sudo:** testgebruiker (UID 1000) start de bootstrap met `sudo` en een
+   wijzigingsverzoek via een pty (expect); alleen die gebruiker wijzigt; root ongewijzigd;
+   inloggen met het nieuwe wachtwoord (`su` vanuit een andere niet-rootgebruiker) slaagt.
+4. **Verlopen na de USG-veroudering:** testgebruiker met een wachtwoord van 400 dagen oud
+   (`chage -d`); volledige run met `--yes` en wachtwoordbestand: gewijzigd; zonder bestand:
+   de run stopt met een kritieke fout en niets is gewijzigd.
+5. **Aanroepcontext:** `sudo -i`, `sudo su -`, `pkexec` en directe rootlogin via SSH:
+   de module wijzigt alleen bij een eenduidige oorspronkelijke gebruiker.
