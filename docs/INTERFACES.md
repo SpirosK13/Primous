@@ -191,6 +191,82 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - #9 compileert de allowlist uit alle aanwezige bestanden; een module zonder bestand krijgt
   geen uitgaand verkeer. Deploymentuitbreidingen volgen een eigen, gecontroleerd pad (#9).
 
+## Regionale instellingen (eigenaar #15)
+
+> **Gepland.** Voorbereid op de branch van
+> [#15](https://github.com/SpirosK13/Primous/issues/15) (`feat/issue-15-locale`); niet op
+> `main` en nog niet aangeroepen door `bootstrap.sh` (integratie in de keten: #7). De
+> interfaces van #10, #11 en #14 staan nog niet op deze branch: de module meldt dan
+> `not_implemented` en faalt (fail closed).
+
+- Module `modules/locale.sh` (ID `locale`) met hulpprogramma `lib/py/regional.py`
+  (`python3 -I`). Systeembestanden worden als data gelezen, nooit met `source`.
+- Configuratie: uitsluitend de bestaande sectie `locale` van #14 (`locale.system`,
+  `locale.regional`, `locale.timezone`, `locale.keyboard.layout`, `.variant`, `.model` en
+  het vergrendelde `locale.rtc_utc`), gelezen met `config_get`. Geen nieuwe sleutels. De
+  module controleert de waarden opnieuw tegen het doelsysteem: alleen UTF-8-locales uit
+  `/usr/share/i18n/SUPPORTED`, een bestaand TZif-bestand onder `/usr/share/zoneinfo`
+  (zonder `..`) en een indeling, variant en model uit `/usr/share/X11/xkb/rules/evdev.lst`.
+- Beheerde configuraties (`mod_locale_managed_paths`), alle met `backup_register` vóór de
+  wijziging en, behalve `/etc/localtime`, geschreven met `atomic_write` en
+  `regional.py verify` als validatiecommando:
+
+  | Pad | Inhoud |
+  | --- | --- |
+  | `/etc/default/locale` | `LANG` en `LC_MESSAGES` = `locale.system`; `LC_TIME`, `LC_NUMERIC`, `LC_MONETARY`, `LC_PAPER`, `LC_MEASUREMENT`, `LC_ADDRESS`, `LC_TELEPHONE`, `LC_IDENTIFICATION` en `LC_NAME` = `locale.regional`; geen `LC_ALL` of `LANGUAGE` **(M15d)** |
+  | `/etc/environment` | Alleen regels met `LC_ALL` worden verwijderd; overige regels blijven letterlijk |
+  | `/etc/adjtime` | Derde regel `UTC`; ontbreekt het bestand, dan geldt al UTC en wordt niets geschreven |
+  | `/etc/localtime`, `/etc/timezone` | Symlink naar de zone (atomair vervangen door `regional.py set-localtime`); `/etc/timezone` alleen bijwerken als het bestaat **(M15e)** |
+  | `/etc/default/keyboard` | `XKBMODEL`, `XKBLAYOUT`, `XKBVARIANT`; overige veilige waarden (zoals `XKBOPTIONS`) blijven behouden. Console en initramfs lezen dit bestand |
+  | `/etc/locale.gen`, `/var/lib/locales/supported.d/local`, `/usr/lib/locale/locale-archive` | Alleen geregistreerd wanneer `locale-gen` ontbrekende locales genereert |
+
+- Klok (B5, eigenaar #18): de module beschrijft de hardwareklok nooit. Geen `hwclock`,
+  `timedatectl set-local-rtc` of `timedatectl set-time`; de RTC-modus gaat vóór de
+  tijdzone naar UTC, zodat ook een tijdzonewijziging de RTC niet raakt. De inhoud van de
+  RTC volgt pas uit NTS-geverifieerde tijd (`rtcsync`, #18) **(M15b)**.
+- LUKS (B4, #20): staat er een actieve regel in `/etc/crypttab` (of is het bestand
+  onleesbaar) en moet de toetsenbordindeling wijzigen, dan laat de module
+  `/etc/default/keyboard` ongewijzigd, meldt `not_implemented` en faalt de controle
+  `luks_keyboard_safe`. Een gewijzigde indeling komt bij de eerstvolgende
+  `update-initramfs` in de initramfs en kan de LUKS-invoer veranderen (bijvoorbeeld
+  dode toetsen bij `intl`). Pas na geverifieerde invoer (#20, #25) mag dit worden
+  vrijgegeven **(M15c)**. De module bouwt de initramfs niet zelf opnieuw.
+- Persoonlijke instellingen: bestanden in thuismappen, AccountsService en
+  `/etc/locale.conf` worden nooit gewijzigd. Een `LC_ALL` in `/etc/locale.conf` is een
+  kritieke afwijking die handmatig moet worden opgelost **(M15g)**.
+- Locale-onafhankelijkheid: externe commando's draaien met een tijdelijke `LC_ALL=C`;
+  `regional.py` geeft ASCII-JSON of TSV met vaste sleutels. De tests vergelijken de
+  uitvoer onder afwijkende `LANG`, `LC_ALL` en `TZ`.
+- Rapport (#11): controles `locales_generated`, `default_locale`, `no_permanent_lc_all`,
+  `timezone`, `rtc_utc`, `keyboard` en `luks_keyboard_safe` (alle `critical`); sectie
+  `locale` met de gewenste waarden en de uitkomst van de controle.
+- Driftinterface voor #12 (voorstel, **(M15a)**): `mod_locale_drift` leest alleen en
+  drukt per afwijking `drift<TAB><controle><TAB><detail>` af; exitcode 0 geen drift, 1
+  drift, 2 niet te bepalen. Herstel van drift is een nieuwe `mod_locale_apply`
+  (idempotent).
+- `mod_locale_requires` geeft `cis_baseline` (definitieve configuratie na de
+  CIS-baseline), zoals de keten van #7 die fase noemt; daar is ze nog gepland (#8)
+  **(M15f)**.
+- Beslispunten:
+  - **(M15a)** Vorm van de driftinterface (`mod_<id>_drift`, `mod_<id>_managed_paths`);
+    eigenaar #12 (en #10 voor de registratie).
+  - **(M15b)** RTC-modus alleen via `/etc/adjtime`, zonder schrijfactie naar de RTC; de
+    RTC-inhoud wordt door #18 gecorrigeerd. Alternatief: `timedatectl set-local-rtc 0`
+    pas na `clock.trust = nts`.
+  - **(M15c)** Toetsenbordwijziging op systemen met LUKS: geblokkeerd tot een
+    geverifieerde invoertest (#20, #25). Of en wanneer de module zelf `setupcon` en
+    `update-initramfs` aanroept (`KEYMAP` in `initramfs.conf`), is nog niet besloten.
+  - **(M15d)** `LANGUAGE` verdwijnt uit `/etc/default/locale`, omdat die `LC_MESSAGES`
+    zou overrulen.
+  - **(M15e)** `/etc/timezone` alleen bijwerken als het bestaat (niet aanmaken).
+  - **(M15f)** `requires` op `cis_baseline`: zolang die fase niet geïntegreerd is,
+    weigert `--module locale` (fail closed).
+  - **(M15g)** `/etc/locale.conf` en andere systeembrede plaatsen buiten
+    `/etc/default/locale` en `/etc/environment` worden alleen gecontroleerd, niet
+    gewijzigd.
+  - **(M15h)** Gedrag van `locale-gen`, console-setup en de initramfs per ondersteunde
+    Ubuntu-versie (B1) wordt pas op de VM-infrastructuur (#25) geverifieerd.
+
 ## Validatie en eindstatus (eigenaar #23; herstart #24)
 
 - Iedere module registreert in `mod_<id>_validate` controles met
