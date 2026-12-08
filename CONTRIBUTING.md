@@ -45,6 +45,7 @@ en (voor de documentatie- en releasecontroles) Node.js 22 (minimaal 22.14) en Py
 | --- | --- |
 | ShellCheck | `shellcheck bootstrap.sh scripts/*.sh tests/mocks/* tests/*.bash tests/*.bats` |
 | Opmaak (shfmt) | `shfmt -d bootstrap.sh scripts/*.sh tests/mocks/* tests/*.bash` |
+| VM-infrastructuur (gepland, [#25](https://github.com/SpirosK13/Primous/issues/25); alleen op de voorbereidende branch) | `shellcheck tests/vm/*.sh tests/vm/lib/*.sh tests/vm/scenarios/*.sh tests/vm/mocks/*` en `shfmt -d` op dezelfde bestanden; unittests in `bats tests/` (`tests/vm_infra.bats`, zonder echte VM) |
 | Unittests | `bats tests/` |
 | Node-tooling (eenmalig) | `npm ci` |
 | Markdownlint | `npx markdownlint-cli2` |
@@ -273,6 +274,11 @@ branch krijgt het token dan niet, ook niet als hij de `if`-controle weglaat. Ins
 
 **Controleren:** start de workflow op een andere branch: de job wordt geweigerd. Op
 `main` werkt hij zoals voorheen.
+
+De geplande workflow *VM-acceptatie* ([#25](https://github.com/SpirosK13/Primous/issues/25),
+nog niet op `main`) gebruikt dezelfde environment en hetzelfde secret voor de job
+`vm-pro`, zonder nieuwe instellingen; zie
+[docs/TESTING.md](docs/TESTING.md#vm-acceptatie-infrastructuur-gepland-25).
 
 ### Tagbescherming en `GITHUB_TOKEN`
 

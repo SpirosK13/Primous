@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Nep-qemu-img voor tests/vm_infra.bats: maakt alleen een leeg overlaybestand.
+set -euo pipefail
+
+printf 'qemu-img %s\n' "$*" >>"$MOCK_LOG"
+args=("$@")
+: >"${args[${#args[@]} - 2]}"

@@ -1,0 +1,313 @@
+name: VM-acceptatie
+
+# Gedeelde VM-acceptatie-infrastructuur (issue #25); zie docs/TESTING.md.
+#
+# - pull_request: alleen de KVM-capaciteitsproef en een negatief scenario dat bewijst
+#   dat PR-code het Ubuntu Pro-token niet krijgt. Geen secrets, geen environment.
+# - push naar main: rooktest per ondersteunde Ubuntu-versie in een tijdelijke VM, plus
+#   de statusjob "vm-acceptance" per commit-SHA (te gebruiken door de releasegate, #4).
+# - workflow_dispatch: een gekozen scenario; kandidaat-versies optioneel en
+#   niet-blokkerend. Scenario's die Ubuntu Pro vereisen draaien uitsluitend op main via
+#   de beschermde environment "ubuntu-pro" (B7), één Pro-machine tegelijk.
+#
+# De versiematrix komt uitsluitend uit policy/ubuntu-support.json (B1, eigenaar #7).
+# KVM is op GitHub-hosted runners niet officieel gegarandeerd: zonder bruikbare KVM
+# faalt de job (fail closed); er is geen stille terugval naar TCG-emulatie.
+
+on:
+  pull_request:
+    paths:
+      - "tests/vm/**"
+      - "tests/vm_infra.bats"
+      - ".github/workflows/vm-acceptance.yml"
+      - "policy/ubuntu-support.json"
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Scenario uit tests/vm/scenarios (pro-usg-audit vereist Ubuntu Pro en draait alleen op main)"
+        type: choice
+        options: [smoke, reboot, pro-usg-audit]
+        default: smoke
+      kandidaten:
+        description: "Ook kandidaat-versies testen (niet-blokkerend; telt nooit als acceptatie)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # PR-runs mogen elkaar vervangen; runs op main en handmatige runs niet (status per SHA).
+  group: vm-acceptance-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  kvm-probe:
+    name: kvm-probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KVM-capaciteitsproef (fail closed, wijzigt niets aan de runner)
+        run: tests/vm/kvm-probe.sh
+
+  secrets-afwezig:
+    name: secrets-afwezig
+    # Negatief scenario (B7): onbeoordeelde PR-code krijgt het Pro-token niet. Deze job
+    # checkt geen code uit en voert niets uit de PR uit.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pro-token mag niet beschikbaar zijn
+        env:
+          PRO_TOKEN: ${{ secrets.PRO_TOKEN }}
+        run: |
+          if [ -n "$PRO_TOKEN" ]; then
+            echo "::error::PRO_TOKEN is beschikbaar in een pull_request-job. Het token hoort uitsluitend in de environment ubuntu-pro (alleen main)."
+            exit 1
+          fi
+          echo "Geen Pro-token beschikbaar voor PR-code (verwacht)."
+
+  matrix:
+    name: matrix
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      supported: ${{ steps.m.outputs.supported }}
+      candidates: ${{ steps.m.outputs.candidates }}
+      scenario: ${{ steps.m.outputs.scenario }}
+      pro: ${{ steps.m.outputs.pro }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Matrix uit policy/ubuntu-support.json
+        id: m
+        env:
+          SCENARIO: ${{ inputs.scenario || 'smoke' }}
+        run: |
+          set -euo pipefail
+          policy=policy/ubuntu-support.json
+          if [ ! -f "$policy" ]; then
+            echo "::error::$policy ontbreekt (eigenaar #7); zonder centrale versielijst geen matrix."
+            exit 1
+          fi
+          supported="$(python3 -I tests/vm/lib/support.py matrix "$policy" supported)"
+          candidates="$(python3 -I tests/vm/lib/support.py matrix "$policy" candidates)"
+          req="$(tests/vm/run.sh --scenario "$SCENARIO" --print-requirements)"
+          pro=false
+          if grep -qx pro <<<"$req"; then pro=true; fi
+          {
+            echo "supported=$supported"
+            echo "candidates=$candidates"
+            echo "scenario=$SCENARIO"
+            echo "pro=$pro"
+          } >>"$GITHUB_OUTPUT"
+          echo "Ondersteund: $supported; kandidaten: $candidates; scenario: $SCENARIO (Pro: $pro)"
+
+  vm:
+    name: vm (${{ matrix.ubuntu }})
+    needs: matrix
+    if: needs.matrix.outputs.pro == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ${{ fromJSON(needs.matrix.outputs.supported) }}
+    env:
+      UBUNTU: ${{ matrix.ubuntu }}
+      SCENARIO: ${{ needs.matrix.outputs.scenario }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KVM-capaciteitsproef (fail closed)
+        run: tests/vm/kvm-probe.sh
+      - name: VM-hulpprogramma's installeren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils cloud-image-utils openssh-client gpgv ubuntu-keyring
+      - name: Scenario in een tijdelijke VM
+        run: |
+          tests/vm/run.sh --ubuntu "$UBUNTU" --scenario "$SCENARIO" \
+            --artifacts "$RUNNER_TEMP/vm-artifacts" --workdir "$RUNNER_TEMP/vm-work" --timeout 100
+      - name: Opruimen (ook na fout, timeout of annulering)
+        if: always()
+        run: tests/vm/cleanup.sh "$RUNNER_TEMP/vm-work"
+      - name: Artefacten uploaden (geschoond, 7 dagen)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vm-${{ needs.matrix.outputs.scenario }}-${{ matrix.ubuntu }}
+          path: ${{ runner.temp }}/vm-artifacts
+          retention-days: 7
+          if-no-files-found: ignore
+
+  vm-kandidaat:
+    name: vm-kandidaat (${{ matrix.ubuntu }})
+    needs: matrix
+    # Niet-blokkerend en nooit acceptatie (B1); alleen handmatig.
+    if: github.event_name == 'workflow_dispatch' && inputs.kandidaten && needs.matrix.outputs.pro == 'false' && needs.matrix.outputs.candidates != '[]'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ${{ fromJSON(needs.matrix.outputs.candidates) }}
+    env:
+      UBUNTU: ${{ matrix.ubuntu }}
+      SCENARIO: ${{ needs.matrix.outputs.scenario }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KVM-capaciteitsproef (fail closed)
+        run: tests/vm/kvm-probe.sh
+      - name: VM-hulpprogramma's installeren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils cloud-image-utils openssh-client gpgv ubuntu-keyring
+      - name: Scenario in een tijdelijke VM (kandidaat)
+        run: |
+          tests/vm/run.sh --candidate --ubuntu "$UBUNTU" --scenario "$SCENARIO" \
+            --artifacts "$RUNNER_TEMP/vm-artifacts" --workdir "$RUNNER_TEMP/vm-work" --timeout 100
+      - name: Opruimen (ook na fout, timeout of annulering)
+        if: always()
+        run: tests/vm/cleanup.sh "$RUNNER_TEMP/vm-work"
+      - name: Artefacten uploaden (geschoond, 7 dagen)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vm-kandidaat-${{ needs.matrix.outputs.scenario }}-${{ matrix.ubuntu }}
+          path: ${{ runner.temp }}/vm-artifacts
+          retention-days: 7
+          if-no-files-found: ignore
+
+  pro-weigering:
+    name: pro-weigering
+    needs: matrix
+    # Een Pro-scenario buiten main wordt zichtbaar geweigerd in plaats van stil overgeslagen.
+    if: needs.matrix.outputs.pro == 'true' && (github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pro-scenario alleen handmatig op main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::Scenario's met Ubuntu Pro draaien alleen handmatig op main (nu: $REF). Status: not_run (geen Pro-token), nooit geslaagd."
+          exit 1
+
+  vm-pro:
+    name: vm-pro (${{ matrix.ubuntu }})
+    needs: matrix
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.matrix.outputs.pro == 'true'
+    # Het token PRO_TOKEN staat alleen in de environment ubuntu-pro, die alleen
+    # deployments vanaf main toestaat (eigenlijke beveiligingsgrens, B7).
+    environment: ubuntu-pro
+    # Eén Pro-gekoppelde VM tegelijk over alle runs heen (licentiecapaciteit, zie
+    # docs/TESTING.md). Let op: GitHub houdt per groep maar één wachtende job aan.
+    concurrency:
+      group: ubuntu-pro-license
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        ubuntu: ${{ fromJSON(needs.matrix.outputs.supported) }}
+    env:
+      UBUNTU: ${{ matrix.ubuntu }}
+      SCENARIO: ${{ needs.matrix.outputs.scenario }}
+    steps:
+      - name: Alleen op main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Ubuntu Pro-tests draaien alleen op main (nu: $GITHUB_REF)."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KVM-capaciteitsproef (fail closed)
+        run: tests/vm/kvm-probe.sh
+      - name: VM-hulpprogramma's installeren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils cloud-image-utils openssh-client gpgv ubuntu-keyring
+      - name: Tokenbestand klaarzetten
+        env:
+          PRO_TOKEN: ${{ secrets.PRO_TOKEN }}
+        run: |
+          if [ -z "$PRO_TOKEN" ]; then
+            echo "::error::Het secret PRO_TOKEN ontbreekt in de environment ubuntu-pro (Settings → Environments)."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$PRO_TOKEN" > "$RUNNER_TEMP/pro-token"
+      - name: Scenario in een tijdelijke Pro-VM
+        run: |
+          tests/vm/run.sh --ubuntu "$UBUNTU" --scenario "$SCENARIO" --pro-token-file "$RUNNER_TEMP/pro-token" \
+            --artifacts "$RUNNER_TEMP/vm-artifacts" --workdir "$RUNNER_TEMP/vm-work" --timeout 130
+      - name: Opruimen en Pro ontkoppelen (ook na fout, timeout of annulering)
+        if: always()
+        run: tests/vm/cleanup.sh "$RUNNER_TEMP/vm-work"
+      - name: Artefacten controleren op het token
+        id: geheimcontrole
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/vm-artifacts" ] && [ -f "$RUNNER_TEMP/pro-token" ]; then
+            if ! python3 -I tests/vm/lib/redact.py check "$RUNNER_TEMP/vm-artifacts" "$RUNNER_TEMP/pro-token"; then
+              rm -rf "$RUNNER_TEMP/vm-artifacts"
+              echo "::error::Artefacten bevatten het token of andere vertrouwelijke gegevens; niet geüpload."
+              exit 1
+            fi
+          fi
+      - name: Artefacten uploaden (geschoond, 7 dagen)
+        if: always() && steps.geheimcontrole.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vm-pro-${{ needs.matrix.outputs.scenario }}-${{ matrix.ubuntu }}
+          path: ${{ runner.temp }}/vm-artifacts
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Tokenbestand wissen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pro-token"
+
+  vm-acceptance:
+    name: vm-acceptance
+    # Statusresultaat per commit-SHA voor de releasegate (#4). Welke scenario's
+    # verplicht zijn, bepalen #13 en de functionele issues; skipped telt niet als geslaagd.
+    needs: [matrix, vm, vm-pro]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Status voor deze commit
+        env:
+          SHA: ${{ github.sha }}
+          PRO: ${{ needs.matrix.outputs.pro }}
+          MATRIX_RESULT: ${{ needs.matrix.result }}
+          VM_RESULT: ${{ needs.vm.result }}
+          VM_PRO_RESULT: ${{ needs.vm-pro.result }}
+        run: |
+          result="$VM_RESULT"
+          if [ "$PRO" = "true" ]; then result="$VM_PRO_RESULT"; fi
+          echo "Commit $SHA: matrix=$MATRIX_RESULT, VM-jobs=$result"
+          if [ "$MATRIX_RESULT" != "success" ] || [ "$result" != "success" ]; then
+            echo "::error::VM-acceptatie voor $SHA niet geslaagd ($result)."
+            exit 1
+          fi

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Nep-cloud-localds voor tests/vm_infra.bats: bewaart user-data ter inspectie.
+set -euo pipefail
+
+printf 'cloud-localds %s\n' "$*" >>"$MOCK_LOG"
+cp "$2" "$MOCK_STATE/user-data"
+cp "$3" "$MOCK_STATE/meta-data"
+: >"$1"

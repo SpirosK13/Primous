@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Nep-ssh-keygen voor tests/vm_infra.bats: schrijft een herkenbaar nepsleutelpaar.
+set -euo pipefail
+
+printf 'ssh-keygen %s\n' "$*" >>"$MOCK_LOG"
+file="" comment=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -f) file="$2" && shift ;;
+        -C) comment="$2" && shift ;;
+    esac
+    shift
+done
+[[ -n "$file" && ! -e "$file" ]] || exit 1
+rand="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+umask 077
+printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nNEPSLEUTEL%s\n-----END OPENSSH PRIVATE KEY-----\n' "$rand" >"$file"
+printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEP%s %s\n' "$rand" "$comment" >"$file.pub"

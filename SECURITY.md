@@ -38,6 +38,11 @@ behandeld.
   geen toegang tot secrets en minimale rechten. Echte Ubuntu Pro- en USG-tests draaien
   alleen op `main`; het token `PRO_TOKEN` staat in de environment `ubuntu-pro`, die alleen
   deployments vanaf `main` toestaat.
+- **VM-acceptatietests (gepland, [#25](https://github.com/SpirosK13/Primous/issues/25)).**
+  Het Pro-token gaat alleen via een bestand en stdin naar een tijdelijke VM en wordt
+  altijd ontkoppeld; LUKS-testpassphrases zijn per run gegenereerd en alleen voor tests;
+  artefacten worden vóór upload geschoond (geen tokens, privésleutels of
+  LUKS-headerdata). Zie [docs/TESTING.md](docs/TESTING.md#vm-acceptatie-infrastructuur-gepland-25).
 - **Releases alleen via het releasemechanisme.** Alleen de job `release` van de workflow
   *Release* heeft `contents: write`, uitsluitend met `GITHUB_TOKEN` (geen PAT of GitHub
   App-credential), en alleen na de releasegate op een commit van `main`. Er wordt niets

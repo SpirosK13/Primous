@@ -230,6 +230,17 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - Scenario's staan in `tests/vm/scenarios/<naam>.sh`; #13 levert de integrale scenario's.
 - Ubuntu Pro-tokens alleen via de beschermde environment op `main` (B7); nooit in
   PR-uitvoeringen.
+- Verfijning (#25, voorbereidende branch): een scenario definieert `SCENARIO_REQUIRES`
+  (`pro`, `luks`) en `scenario_main`; `run.sh` sourcet het op de runner en de commando's
+  draaien via de functies `vm_*` in de VM (nodig voor herstarts). Resultaten per
+  controle via `vm_check` (`passed`, `failed`, `not_implemented`, `not_run`); een
+  scenario zonder controles geldt als mislukt.
+- Exitcodes van `run.sh`: 0 `passed`, 1 `failed`, 2 ongeldig gebruik of niet toegestane
+  versie, 5 `not_run` (bijv. geen Pro-token), 6 `infra_unavailable` (geen KVM),
+  7 `not_implemented`. `result.json` bevat `counts_as_acceptance`; een kandidaat-versie
+  (`--candidate`) telt nooit.
+- Statuscheck per commit-SHA: `vm-acceptance` uit `.github/workflows/vm-acceptance.yml`.
+  Details: [TESTING.md](TESTING.md#vm-acceptatie-infrastructuur-gepland-25).
 
 ## Release- en acceptatiestatus (eigenaar mechanisme #4; acceptatie #13)
 
