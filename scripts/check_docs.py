@@ -120,11 +120,12 @@ def strip_non_content(text):
     return kept
 
 
-def impact_sections(lines):
+def impact_sections(lines, title=IMPACT_HEADING):
+    """Alle secties met kop `title` (hoofdletterongevoelig), zonder de kop zelf."""
     sections = []
     for i, line in enumerate(lines):
         heading = HEADING_RE.match(line)
-        if heading and heading.group(2).strip().lower() == IMPACT_HEADING:
+        if heading and heading.group(2).strip().lower() == title:
             level = len(heading.group(1))
             section = []
             for other in lines[i + 1:]:

@@ -1,0 +1,32 @@
+{
+  "repositoryUrl": "https://github.com/SpirosK13/Primous.git",
+  "branches": [
+    "main"
+  ],
+  "tagFormat": "v${version}",
+  "plugins": [
+    "./release/plugin.mjs",
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          {
+            "path": "dist/primous-*.tar.gz",
+            "label": "Distributiearchief"
+          },
+          {
+            "path": "dist/primous-*.tar.gz.sha256",
+            "label": "SHA-256-controlesom"
+          }
+        ],
+        "successComment": false,
+        "failComment": false,
+        "failTitle": false,
+        "releasedLabels": false,
+        "labels": false,
+        "addReleases": false,
+        "discussionCategoryName": false
+      }
+    ]
+  ]
+}

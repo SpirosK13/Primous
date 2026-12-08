@@ -12,16 +12,22 @@ en de bijbehorende issues; dit document verwijst ernaar en herhaalt ze niet voll
 | Pad | Rol |
 | --- | --- |
 | `bootstrap.sh` | Eén script dat alle stappen uitvoert |
-| `VERSION` | Huidig versienummer; `bootstrap.sh --version` toont dit |
 | `files/nftables/inet-filter.rules` | Firewallregels die na `usg fix` worden geïnstalleerd |
 | `tests/` | Unittests (bats), mocks en een CIS-controle voor de firewallregels |
-| `scripts/check_docs.py` | Documentatiecontroles (alleen ontwikkeltooling) |
-| `.github/workflows/` | CI, Commitlint, documentatiecontrole, handmatige CIS-integratietest en release |
+| `scripts/` | Ontwikkel- en releasetooling: documentatiecontroles, versiebeleid, releasegate en het bouwen van het distributiearchief |
+| `release/`, `.releaserc.json` | Configuratie en plugin voor semantic-release (versiebeleid, release notes, archief) en het herstel van een onvolledige release |
+| `.github/workflows/` | CI, Commitlint, documentatie, versiebeleid, handmatige CIS-integratietest en release |
+
+Er is geen `VERSION`-bestand in de repository: versies komen uit de Git-tags. Het
+officiële distributiearchief bij iedere GitHub Release bevat een gegenereerd `VERSION`
+en alleen de runtimebestanden (geen tests of tooling, zie `.gitattributes`). Zie
+[CONTRIBUTING.md](../CONTRIBUTING.md#versiebeheer).
 
 ### Uitvoering van `bootstrap.sh`
 
-1. **Opties verwerken** zonder root; `--help` en `--version` stoppen hier. Daarna vraagt
-   het script zelf om sudo.
+1. **Opties verwerken** zonder root; `--help` en `--version` stoppen hier. `--version`
+   leest de versie uit de Git-tags (in een checkout) of uit `VERSION` (in het
+   distributiearchief). Daarna vraagt het script zelf om sudo.
 2. **Voorbereiding CIS** (niet bij `--skip-cis`): Ubuntu-versie controleren (nu 20.04,
    22.04 en 24.04), het commando `pro` controleren, zo nodig koppelen aan Ubuntu Pro
    (browser, token of `--pro-token-file`) en om bevestiging vragen (niet bij `--yes`).
@@ -103,7 +109,7 @@ De ontwikkelvolgorde van de issues wijkt hiervan af; zie Epic #6.
 | Besluit | Samenvatting | Eigenaar |
 | --- | --- | --- |
 | B1 | Alleen Ubuntu LTS-versies die aantoonbaar aan alle eisen voldoen; centrale versielijst in Git; voorlopig 22.04 en 24.04 | #7 |
-| B2 | semantic-release zonder commits naar `main`; Git-tags gezaghebbend; GitHub Releases; distributiearchief met `VERSION` | #4, #5 |
+| B2 | semantic-release zonder commits naar `main`, uitsluitend met `GITHUB_TOKEN`; Git-tags gezaghebbend; GitHub Releases; distributiearchief met `VERSION`; releasebeveiliging volgens de besluiten M1–M4 (zie [Releasebeveiliging](#releasebeveiliging-b2-besluiten-m1m4)) | #4, #5 |
 | B3 | Afzonderlijke geautomatiseerde VM-acceptatietestinfrastructuur | #25 |
 | B4 | Eén eigenaar per verantwoordelijkheid (zie hieronder) | alle |
 | B5 | Veilige initiële klokcorrectie zonder onbeveiligde NTP of versoepelde TLS | #18 |
@@ -114,6 +120,109 @@ De ontwikkelvolgorde van de issues wijkt hiervan af; zie Epic #6.
 | B10 | Volledige USG-fix bij iedere volledige run, vóór de Primous-configuratie | #8 |
 
 De volledige tekst van de besluiten staat in Epic #6.
+
+### Releasebeveiliging (B2, besluiten M1–M4)
+
+De maintainer heeft op 2026-12-08 de besluiten M1–M4 genomen. Ze vullen B2 aan en gaan
+voor bij eerdere voorstellen over releasebeveiliging. De onderbouwing en de
+reviewhistorie staan in [#4](https://github.com/SpirosK13/Primous/issues/4),
+[#5](https://github.com/SpirosK13/Primous/issues/5), PR
+[#29](https://github.com/SpirosK13/Primous/pull/29) en PR
+[#30](https://github.com/SpirosK13/Primous/pull/30).
+
+| Besluit | Inhoud |
+| --- | --- |
+| M1 | Environment `ubuntu-pro`: alleen deploymentbranch `main`, geen tags, geen bypass voor admins; `PRO_TOKEN` alleen als environment-secret |
+| M2.1 | Alleen `GITHUB_TOKEN` voor releaseautomatisering: geen PAT, GitHub App, deploy key, aanvullende OIDC-identiteit of Ruleset-bypass |
+| M2.2 | Tag-Ruleset `refs/tags/v*` blokkeert wijzigen, verwijderen en force push, zonder bypass en zonder *Restrict creations*; restrisico geaccepteerd |
+| M3 | Basisvalidatie van de vorige release vóór iedere publicatie; geen historische herkomstvalidatie bij een complete release |
+| M4 | Geen immutable releases, geen attestations, geen OIDC; SHA-256 en handmatig herstel blijven |
+
+**Exclusieve tagcreatie is niet afgedwongen.** Het oorspronkelijke requirement was dat
+alleen het releasemechanisme `v*`-tags kan aanmaken. Het onderzoek in PR #30 toonde aan
+dat dit in deze repository (persoonlijk account) niet samengaat met uitsluitend
+`GITHUB_TOKEN`:
+
+- een bypass voor de GitHub Actions-integratie wordt door GitHub geweigerd;
+- een bypass voor de gebruiker `github-actions[bot]` of de rol *Write* laat
+  `GITHUB_TOKEN` niet door;
+- zonder *Restrict creations* kan iedere job met `contents: write` een tag maken.
+
+Dat is een aangetoonde platformbeperking binnen de geteste configuratie. De afwijking
+van het requirement is een expliciet goedgekeurde risicoacceptatie (M2.2), geen
+technisch gerealiseerde preventie.
+
+#### Technisch afgedwongen
+
+Door GitHub-instellingen (live op `main`):
+
+- de Ruleset `tags` blokkeert wijzigen, verwijderen en force push van `v*`-tags, zonder
+  bypass;
+- de Ruleset `main` vereist een PR (squash, lineaire historie) met verplichte checks,
+  zonder bypass;
+- de environment `ubuntu-pro` geeft `PRO_TOKEN` alleen aan jobs op `main`, ook niet aan
+  admins;
+- `GITHUB_TOKEN` heeft standaard alleen leesrechten (repository-instelling).
+
+Door de workflow *Release* (PR #29). Dit geldt alleen voor publicaties via dat
+geautoriseerde proces:
+
+- de releasegate: de exacte kop van `main`, vereiste checks op die SHA uit de verwachte
+  workflows, gecontroleerde herkomst, CIS-acceptatie bij hardeningwijzigingen;
+- het versiebeleid en een late controle dat `main` niet veranderd is;
+- de controle van de assets vóór de tag en release ontstaan (R19);
+- de blokkade bij een onvolledige of afwijkende vorige release;
+- herstel alleen door de maintainer, vanaf `main`, gebonden aan tag en SHA, standaard
+  als dry-run.
+
+#### Beleidsmatig voorgeschreven
+
+- Releases en `v*`-tags ontstaan alleen via semantic-release in de workflow *Release*.
+- Alleen `GITHUB_TOKEN`; geen aanvullende credentials en geen brede bypasses.
+- `contents: write` alleen in de jobs `release` en `herstel`. Een statische test bewaakt
+  dat in de beoordeelde code. Een workflow op een nog niet beoordeelde branch kan er niet
+  technisch van worden weerhouden.
+- Herstel alleen na expliciete toestemming van de maintainer, met historische
+  versievalidatie en historische releasegate.
+
+#### Detectieve controles
+
+- Vóór iedere volgende publicatie controleert `release/recover.mjs check` de vorige
+  release (de hoogste `vX.Y.Z` in de historie van de te publiceren commit; andere tags
+  niet):
+  - geldige tag;
+  - tag resolveert naar een commit;
+  - beide assets aanwezig, volledig geüpload en niet dubbel;
+  - inhoud byte voor byte gelijk aan het reproduceerbaar herbouwde archief van de tag
+    (dus ook `VERSION` en SHA-256).
+
+  Bij een afwijking faalt de controle dicht. De handmatige release `v0.1.0` is
+  uitgezonderd.
+- De handmatige, alleen-lezende Ruleset-controle `scripts/check_rulesets.py` (PR #30).
+
+Er is bewust geen aparte monitoringworkflow, periodieke controle of waarschuwing (M2.2).
+
+#### Geaccepteerde restrisico's
+
+Zie [SECURITY.md](../SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos).
+
+#### Niet geïmplementeerd (bewust)
+
+*Restrict creations* op `v*`-tags, aanvullende releasecredentials (PAT, GitHub App,
+deploy key), Ruleset-bypasses, immutable releases, artifact- en
+build-provenance-attestations, OIDC (`id-token: write`, `attestations: write`), een
+monitoringworkflow, controle van release-auteur of asset-uploader, de historische
+releasegate bij een complete vorige release en automatisch herstel.
+
+#### Stand van invoering
+
+| Onderdeel | `main` (2026-12-08) | PR #29 | PR #30 | Na integratie |
+| --- | --- | --- | --- | --- |
+| Ruleset `tags` | actief volgens M2.2 | — | gewenste toestand als code, controle | ongewijzigd |
+| Ruleset `main` | actief; zonder `release-policy` en zonder vaste bron bij 5 checks | — | gewenste toestand: 7 checks, bron GitHub Actions | maintainer past toe |
+| Environment `ubuntu-pro` | volgens M1 | CIS-workflow gebruikt hem | — | positieve test na merge, met toestemming |
+| Releaseautomatisering | geen (`v0.1.0` is handmatig) | semantic-release, gate, basisvalidatie, R19, herstel | — | eerste automatische release na merge |
+| Actions-instellingen | zie PR #30 | — | gewenste instellingen gedocumenteerd | maintainer beslist |
 
 ### Eigenaarschap
 

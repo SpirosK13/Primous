@@ -1,36 +1,255 @@
 name: Release
 
-on:
-  push:
-    tags: ['v*']
+# Automatische releases vanaf main (issue #4, besluit B2).
+#
+# - Start na afloop van de verplichte workflows op main (workflow_run) of
+#   handmatig (standaard als dry-run). Er is geen release-PR en geen dev-branch.
+# - De job "gate" bepaalt de te publiceren commit en past de releasegate toe
+#   (scripts/check_release_gate.py, .github/release-gate.json): die commit moet de
+#   actuele kop van main zijn en alle vereiste controles moeten precies daarop
+#   geslaagd zijn, inclusief een echte CIS-integratietest bij hardeningwijzigingen.
+# - De job "release" draait semantic-release op exact die commit: tag, GitHub
+#   Release en distributiearchief (met VERSION). Er wordt niets naar main
+#   geschreven en uitsluitend GITHUB_TOKEN gebruikt; alleen deze job en de
+#   herstel-job hebben contents: write.
+# - Tags die met GITHUB_TOKEN worden gemaakt starten geen nieuwe workflows; het
+#   archief wordt daarom in dezelfde job gebouwd en geüpload.
+# - Vóór iedere publicatie controleert release/recover.mjs de vorige release. Is
+#   die half gelukt (tag wel, release of archief niet) of wijkt een asset af van
+#   het herbouwde archief, dan wordt verdere publicatie geblokkeerd met een
+#   rapport. Herstel gebeurt alleen na expliciete toestemming van de maintainer:
+#   handmatig starten met herstel_tag en herstel_sha (job "herstel"), zie
+#   CONTRIBUTING.md. Tags worden nooit aangemaakt, verplaatst of verwijderd.
+# - Restrisico: tussen de laatste kopcontrole (einde van prepare in
+#   release/plugin.mjs) en de tagpush blijven enkele seconden waarin main kan
+#   veranderen. De tag staat dan nog steeds op de door de gate goedgekeurde commit.
 
-permissions:
-  contents: write
+on:
+  workflow_run:
+    workflows: [CI, Documentatie, Versiebeleid, "Integratie CIS (Ubuntu Pro)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run: alleen bepalen wat er gepubliceerd zou worden (geen tag, geen release)"
+        type: boolean
+        default: true
+      herstel_tag:
+        description: "Alleen voor herstel door de maintainer: tag (vX.Y.Z) van de onvolledige release; leeg = normale release"
+        type: string
+        default: ""
+      herstel_sha:
+        description: "Alleen voor herstel: volledige commit-SHA waarnaar die tag wijst (uit het blokkaderapport)"
+        type: string
+        default: ""
+
+permissions: {}
+
+# Nooit twee releases tegelijk; een lopende release wordt niet afgebroken.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  gate:
+    name: gate
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_dispatch' || inputs.herstel_tag == '') &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      actions: read
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+      sha: ${{ steps.sha.outputs.sha }}
+      last_tag: ${{ steps.gate.outputs.last_tag }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Releasetekst uit CHANGELOG.md halen
+      - name: Te publiceren commit bepalen
+        id: sha
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          awk -v v="$version" '
-            $0 ~ "^## \\[" v "\\]" { found=1; next }
-            found && /^## \[/       { exit }
-            found && /^\[.*\]: /    { exit }
-            found                   { print }
-          ' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
-            echo "::error::Geen sectie [$version] gevonden in CHANGELOG.md"
-            exit 1
-          fi
-          cat notes.md
-      - name: GitHub Release maken
+          sha="${RUN_SHA:-$GITHUB_SHA}"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Ongeldige SHA"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Releasegate
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
         run: |
-          prerelease=""
-          [[ "$GITHUB_REF_NAME" == v0.* ]] && prerelease="--prerelease"
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-            --notes-file notes.md --verify-tag $prerelease
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" > "$RUNNER_TEMP/check-runs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&per_page=100" > "$RUNNER_TEMP/workflow-runs.json"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" > "$RUNNER_TEMP/statuses.json"
+          # Eén releasegrens: dezelfde selectie als semantic-release (hoogste vX.Y.Z
+          # in de historie van SHA); de releaseplugin controleert de gelijkheid.
+          git tag --merged "$SHA" > "$RUNNER_TEMP/tags.txt"
+          last_tag="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/tags.txt")"
+          echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$last_tag" ]; then
+            git diff --name-only "$last_tag" "$SHA" > "$RUNNER_TEMP/changed-files.txt"
+          else
+            git ls-files > "$RUNNER_TEMP/changed-files.txt"
+          fi
+          set +e
+          python3 -I scripts/check_release_gate.py decide \
+            --config .github/release-gate.json --repository "$GITHUB_REPOSITORY" \
+            --sha "$SHA" --main-sha "$main_sha" \
+            --check-runs "$RUNNER_TEMP/check-runs.json" \
+            --workflow-runs "$RUNNER_TEMP/workflow-runs.json" \
+            --statuses "$RUNNER_TEMP/statuses.json" \
+            --changed-files "$RUNNER_TEMP/changed-files.txt" > "$RUNNER_TEMP/gate.txt"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/gate.txt"
+          {
+            echo "### Releasegate voor \`$SHA\` (vorige release: ${last_tag:-geen})"
+            echo '```text'
+            cat "$RUNNER_TEMP/gate.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$rc" in
+            0) echo "release=true" >> "$GITHUB_OUTPUT" ;;
+            3) echo "release=false" >> "$GITHUB_OUTPUT"
+               echo "::notice title=Geen release::Nog niet aan alle voorwaarden voldaan; zie de samenvatting." ;;
+            *) echo "::error title=Release geweigerd::Een vereiste controle is mislukt; zie de samenvatting."
+               exit 1 ;;
+          esac
+
+  release:
+    name: release
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # Alleen lezen: releasevoorwaarden van de vorige tag voor het blokkaderapport.
+      actions: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Releasetooling installeren (lockfile)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Commit is nog steeds de kop van main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$main_sha" != "$SHA" ] || [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+            echo "::error::$SHA is niet (meer) de kop van main ($main_sha); geen release."
+            exit 1
+          fi
+
+      - name: Vorige release controleren (blokkeert bij een onvolledige release)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LAST_TAG: ${{ needs.gate.outputs.last_tag }}
+        run: |
+          if [ -z "$LAST_TAG" ]; then echo "Geen vorige release-tag."; exit 0; fi
+          git tag --merged "$LAST_TAG^" > "$RUNNER_TEMP/previous-tags.txt"
+          previous="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/previous-tags.txt")"
+          args=(check --tag "$LAST_TAG")
+          if [ -n "$previous" ]; then args+=(--previous-tag "$previous"); fi
+          set +e
+          node release/recover.mjs "${args[@]}" > "$RUNNER_TEMP/check.txt" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/check.txt"
+          if [ "$rc" -ne 0 ]; then
+            { echo '### Publicatie geblokkeerd'; echo '```text'; cat "$RUNNER_TEMP/check.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Publicatie geblokkeerd::Vorige release $LAST_TAG is onvolledig of wijkt af; zie de samenvatting."
+            exit 1
+          fi
+
+      - name: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}
+          PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          npx --no-install semantic-release "${args[@]}"
+
+  # Herstel van een onvolledige release, uitsluitend op expliciete toestemming van de
+  # maintainer: handmatig gestart op main door de eigenaar van de repository, gebonden
+  # aan tag én SHA. Standaard een dry-run. Publiceert nooit een nieuwe versie.
+  herstel:
+    name: herstel
+    if: github.event_name == 'workflow_dispatch' && inputs.herstel_tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      statuses: read
+    steps:
+      - name: Toestemming controleren (maintainer, main, tag en SHA)
+        env:
+          TAG: ${{ inputs.herstel_tag }}
+          SHA: ${{ inputs.herstel_sha }}
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::Herstel alleen vanaf main."; exit 1; fi
+          if [ "$ACTOR" != "$OWNER" ]; then echo "::error::Herstel alleen door de maintainer ($OWNER)."; exit 1; fi
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::Ongeldige tag."; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Geef de volledige commit-SHA van de tag op."; exit 1; }
+
+      # Vaste commit: de kop van main op het moment van starten (github.sha), niet
+      # een later verschoven main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Onvolledige release herstellen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.herstel_tag }}
+          SHA: ${{ inputs.herstel_sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git tag --merged "$TAG^" > "$RUNNER_TEMP/previous-tags.txt"
+          previous="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/previous-tags.txt")"
+          args=(recover --tag "$TAG" --sha "$SHA")
+          if [ -n "$previous" ]; then args+=(--previous-tag "$previous"); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node release/recover.mjs "${args[@]}"

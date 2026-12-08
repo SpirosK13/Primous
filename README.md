@@ -14,6 +14,24 @@ Scripts om een Ubuntu-werkstation veilig op te zetten en bij te werken.
 | --- | --- |
 | `bootstrap.sh` | Werkt het systeem bij (`apt update`, `upgrade`, `dist-upgrade`, `autoremove --purge`) en past daarna CIS Level 1 Workstation toe via de Ubuntu Security Guide. Vraagt zelf om sudo en meldt of een herstart nodig is. |
 
+## Installatie
+
+Iedere release op [GitHub Releases](https://github.com/SpirosK13/Primous/releases)
+(vanaf de eerste automatische release na `0.1.0`) bevat het distributiearchief
+`primous-X.Y.Z.tar.gz` met een SHA-256-controlesom:
+
+```bash
+sha256sum -c primous-X.Y.Z.tar.gz.sha256
+tar -xzf primous-X.Y.Z.tar.gz
+cd primous-X.Y.Z
+```
+
+De controlesom toont aan dat de download onbeschadigd is, niet wie de release heeft
+gemaakt (zie [SECURITY.md](SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos)).
+
+Een Git-checkout werkt ook; `--version` toont dan alleen op een schone checkout van een
+release-tag een releasenummer en anders `ontwikkelversie (...)`.
+
 ## Gebruik
 
 ```bash
@@ -95,12 +113,13 @@ een pull request.
 
 | Document | Inhoud |
 | --- | --- |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Werkwijze, documentatieafspraken, Definition of Done, versies en releases, GitHub-instellingen |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Werkwijze, documentatieafspraken, Definition of Done, versiebeheer en releases, GitHub-instellingen |
 | [SECURITY.md](SECURITY.md) | Beveiligingsbeleid en het melden van kwetsbaarheden |
 | [AGENTS.md](AGENTS.md) | Afspraken voor AI-codeagents |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Huidige opbouw en doelarchitectuur |
 | [docs/TESTING.md](docs/TESTING.md) | Teststrategie en lokale controles |
-| [CHANGELOG.md](CHANGELOG.md) | Historische wijzigingen |
+| [CHANGELOG.md](CHANGELOG.md) | Historische wijzigingen tot de automatische releases |
+| [GitHub Releases](https://github.com/SpirosK13/Primous/releases) | Release-informatie en distributiearchieven |
 
 ## Licentie
 
