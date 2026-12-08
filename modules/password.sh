@@ -19,14 +19,51 @@
 #
 # Gedeelde functies (niet in dit bestand, contract docs/INTERFACES.md):
 #   log_info, log_warn, log_error, log_secret_register (lib/log.sh, #11) en
-#   lib/py/report.py check (#11). Er wordt geen back-up van /etc/shadow geregistreerd:
-#   zie "Gebruikerswachtwoord" in docs/ARCHITECTURE.md (beslispunt (M)).
+#   lib/py/report.py check (#11). Zolang #11 die niet levert, vallen _password_log en
+#   _password_check terug op de uitvoerfuncties van lib/core.sh (#7); de controles
+#   zelf en hun uitkomst (exitcode) blijven ongewijzigd. Er wordt geen back-up van
+#   /etc/shadow geregistreerd: zie docs/ARCHITECTURE.md (beslispunt M-PW2).
 #
-# Integratie in bootstrap.sh (#7) is nog niet gedaan; zie docs/ARCHITECTURE.md.
+# Integratie in bootstrap.sh (ketenregel en opties, eigenaar #7) is nog open; zie
+# docs/ARCHITECTURE.md.
 
-# Paden lopen via de testhaak PRIMOUS_TEST_ROOT (afscherming: #7).
+# Systeempad; in de testcontext onder de testmap (core_path van #7, anders
+# PRIMOUS_TEST_ROOT voor de losse moduletests).
 _password_path() {
+    if declare -F core_path >/dev/null; then
+        local path
+        path="$(core_path "$1")"
+        printf '%s' "$path"
+        return 0
+    fi
     printf '%s%s' "${PRIMOUS_TEST_ROOT:-}" "$1"
+}
+
+# Logt via lib/log.sh (#11); tot die beschikbaar is via lib/core.sh (#7). $1 info|warn|error.
+_password_log() {
+    local level="$1"
+    shift
+    if declare -F "log_$level" >/dev/null; then
+        "log_$level" "$*"
+    elif [[ "$level" == "error" ]] && declare -F error >/dev/null; then
+        error "$*"
+    elif [[ "$level" == "warn" ]] && declare -F warn >/dev/null; then
+        warn "$*"
+    elif declare -F say >/dev/null; then
+        say "$*"
+    else
+        printf '%s\n' "$*" >&2
+    fi
+}
+
+# Registreert een ingelezen secret bij de logredactie (#11), als die er is. Zonder
+# lib/log.sh is er geen logbestand; de module logt het secret in geen geval.
+_password_secret_register() {
+    if declare -F log_secret_register >/dev/null; then
+        log_secret_register
+    else
+        cat >/dev/null
+    fi
 }
 
 # Huidige dag in dagen sinds 1970-01-01 (UTC), zoals in /etc/shadow.
@@ -44,8 +81,17 @@ _password_today() {
 _password_check() {
     local flag="--ok"
     [[ "$3" == "ok" ]] || flag="--fail"
-    python3 -I "$PRIMOUS_ROOT/lib/py/report.py" check --module password --id "$1" \
-        --severity "$2" "$flag" "$4"
+    if [[ -f "$PRIMOUS_ROOT/lib/py/report.py" ]]; then
+        python3 -I "$PRIMOUS_ROOT/lib/py/report.py" check --module password --id "$1" \
+            --severity "$2" "$flag" "$4"
+        return
+    fi
+    # Rapport (#11) nog niet beschikbaar: alleen loggen. De aanroeper bepaalt de exitcode.
+    if [[ "$3" == "ok" ]]; then
+        _password_log info "Controle password.$1 ($2): ok - $4"
+    else
+        _password_log warn "Controle password.$1 ($2): mislukt - $4"
+    fi
 }
 
 # Waarde uit /etc/login.defs; $1 sleutel, $2 standaardwaarde (alleen gehele getallen).
@@ -365,7 +411,7 @@ _password_read_interactive() {
             exec {fd}<&-
             return 0
         fi
-        log_warn "Invoer geweigerd: $_PW_REASON (poging $attempt van 3)."
+        _password_log warn "Invoer geweigerd: $_PW_REASON (poging $attempt van 3)."
         first=""
         second=""
     done
@@ -380,7 +426,7 @@ _password_file() {
     python3 -I -c '
 import os, stat, sys
 
-mode, path = sys.argv[1], sys.argv[2]
+mode, path, owner = sys.argv[1], sys.argv[2], int(sys.argv[3])
 LIMIT = 512
 
 def die(msg):
@@ -389,17 +435,6 @@ def die(msg):
 
 if not os.path.isabs(path):
     die("pad is niet absoluut")
-parent = os.path.dirname(path)
-try:
-    pst = os.lstat(parent)
-except OSError:
-    die("bovenliggende map ontbreekt")
-if not stat.S_ISDIR(pst.st_mode):
-    die("bovenliggende map is geen map")
-if pst.st_uid != 0:
-    die("bovenliggende map is niet van root")
-if pst.st_mode & 0o022:
-    die("bovenliggende map is schrijfbaar voor groep of anderen")
 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NOCTTY | os.O_NONBLOCK | os.O_CLOEXEC
 try:
     fd = os.open(path, flags)
@@ -408,12 +443,23 @@ except OSError:
 st = os.fstat(fd)
 if not stat.S_ISREG(st.st_mode):
     die("geen regulier bestand")
-if st.st_uid != 0:
+if st.st_uid != owner:
     die("eigenaar is niet root")
 if stat.S_IMODE(st.st_mode) not in (0o600, 0o400):
     die("rechten zijn niet 0600 of 0400")
 if st.st_nlink != 1:
     die("bestand heeft meerdere harde links")
+parent = os.path.dirname(path)
+try:
+    pst = os.lstat(parent)
+except OSError:
+    die("bovenliggende map ontbreekt")
+if not stat.S_ISDIR(pst.st_mode):
+    die("bovenliggende map is geen map")
+if pst.st_uid != owner:
+    die("bovenliggende map is niet van root")
+if pst.st_mode & 0o022:
+    die("bovenliggende map is schrijfbaar voor groep of anderen")
 data = bytearray()
 while len(data) <= LIMIT + 1:
     chunk = os.read(fd, LIMIT + 2 - len(data))
@@ -443,7 +489,17 @@ for i in range(len(data)):
     data[i] = 0
 if not ok:
     die(reason)
-' "$1" "$2"
+' "$1" "$2" "$(_password_secret_owner)"
+}
+
+# Verwachte eigenaar van het wachtwoordbestand en de map: root; in de testcontext (#7) de
+# uitvoerende gebruiker, zoals core_secret_file_check in lib/core.sh.
+_password_secret_owner() {
+    if [[ -n "${PRIMOUS_TEST_ROOT:-}" ]]; then
+        printf '%s' "$EUID"
+    else
+        printf '0'
+    fi
 }
 
 # Leest het wachtwoord uit het bestand in de variabele met naam $1.
@@ -511,42 +567,42 @@ mod_password_preflight() {
 
     if ! _password_identify; then
         if [[ "$requested" -eq 1 ]]; then
-            log_error "Wachtwoordwijziging geweigerd: $_PW_REASON."
+            _password_log error "Wachtwoordwijziging geweigerd: $_PW_REASON."
             return 1
         fi
-        log_warn "Wachtwoordstatus niet bepaald: $_PW_REASON; het wachtwoord wordt niet gewijzigd."
+        _password_log warn "Wachtwoordstatus niet bepaald: $_PW_REASON; het wachtwoord wordt niet gewijzigd."
         return 0
     fi
     if ! _password_classify; then
-        log_error "Wachtwoordstatus van '$_PW_USER' niet te bepalen: $_PW_DETAIL."
+        _password_log error "Wachtwoordstatus van '$_PW_USER' niet te bepalen: $_PW_DETAIL."
         return 1
     fi
-    log_info "Wachtwoordstatus van '$_PW_USER': $_PW_STATUS ($_PW_DETAIL)."
+    _password_log info "Wachtwoordstatus van '$_PW_USER': $_PW_STATUS ($_PW_DETAIL)."
 
     if _password_change_needed; then
         if ! _password_changeable; then
-            log_error "Wachtwoordwijziging geweigerd: account '$_PW_USER' is $_PW_STATUS ($_PW_DETAIL); dat is accountbeheer buiten Primous."
+            _password_log error "Wachtwoordwijziging geweigerd: account '$_PW_USER' is $_PW_STATUS ($_PW_DETAIL); dat is accountbeheer buiten Primous."
             return 1
         fi
         if [[ "$mode" == "none" ]]; then
-            log_error "Wachtwoordwijziging verplicht voor '$_PW_USER' ($_PW_DETAIL), maar er is geen veilige invoer: geef een terminal zonder --yes of een beveiligd wachtwoordbestand."
+            _password_log error "Wachtwoordwijziging verplicht voor '$_PW_USER' ($_PW_DETAIL), maar er is geen veilige invoer: geef een terminal zonder --yes of een beveiligd wachtwoordbestand."
             return 1
         fi
     fi
     if [[ "$mode" == "file" ]] && ! _password_file check "$PRIMOUS_PASSWORD_FILE" >/dev/null; then
-        log_error "Het opgegeven wachtwoordbestand is niet veilig of ongeldig."
+        _password_log error "Het opgegeven wachtwoordbestand is niet veilig of ongeldig."
         return 1
     fi
 
     forecast="$(_password_usg_forecast)"
     if [[ -n "$forecast" ]]; then
-        log_warn "Gebruiker '$_PW_USER': $forecast. Primous beslist hier niet zelf over (beslispunt, zie docs/ARCHITECTURE.md)."
+        _password_log warn "Gebruiker '$_PW_USER': $forecast. Primous beslist hier niet zelf over (beslispunt, zie docs/ARCHITECTURE.md)."
         if [[ "$mode" == "none" ]]; then
-            log_warn "Zonder veilige invoer stopt de module na de hardening als het wachtwoord dan verlopen is."
+            _password_log warn "Zonder veilige invoer stopt de module na de hardening als het wachtwoord dan verlopen is."
         fi
     fi
     if ! _password_pam_check; then
-        log_info "PAM-beleid nog niet voor root afgedwongen ($_PW_PAM_DETAIL); dit wordt na de CIS-hardening opnieuw gecontroleerd."
+        _password_log info "PAM-beleid nog niet voor root afgedwongen ($_PW_PAM_DETAIL); dit wordt na de CIS-hardening opnieuw gecontroleerd."
     fi
     return 0
 }
@@ -585,56 +641,56 @@ mod_password_apply() {
 
     if ! _password_identify; then
         if [[ "$requested" -eq 1 ]]; then
-            log_error "Wachtwoordwijziging geweigerd: $_PW_REASON."
+            _password_log error "Wachtwoordwijziging geweigerd: $_PW_REASON."
             return 1
         fi
-        log_warn "Wachtwoord niet gewijzigd: $_PW_REASON."
+        _password_log warn "Wachtwoord niet gewijzigd: $_PW_REASON."
         _PASSWORD_OUTCOME="skipped"
         return 0
     fi
     if ! _password_classify; then
-        log_error "Wachtwoordstatus van '$_PW_USER' niet te bepalen: $_PW_DETAIL."
+        _password_log error "Wachtwoordstatus van '$_PW_USER' niet te bepalen: $_PW_DETAIL."
         return 1
     fi
     if ! _password_change_needed; then
         if [[ "$_PW_STATUS" != "valid" ]]; then
-            log_warn "Account '$_PW_USER': $_PW_DETAIL; Primous wijzigt dit niet."
+            _password_log warn "Account '$_PW_USER': $_PW_DETAIL; Primous wijzigt dit niet."
         else
-            log_info "Wachtwoord van '$_PW_USER' is geldig en blijft behouden."
+            _password_log info "Wachtwoord van '$_PW_USER' is geldig en blijft behouden."
         fi
         _PASSWORD_OUTCOME="unchanged"
         return 0
     fi
     if ! _password_changeable; then
-        log_error "Wachtwoordwijziging geweigerd: account '$_PW_USER' is $_PW_STATUS ($_PW_DETAIL)."
+        _password_log error "Wachtwoordwijziging geweigerd: account '$_PW_USER' is $_PW_STATUS ($_PW_DETAIL)."
         return 1
     fi
     if ! _password_pam_check; then
-        log_error "Wachtwoordwijziging gestopt: het PAM-beleid wordt niet voor root afgedwongen ($_PW_PAM_DETAIL). Primous past de door USG beheerde PAM-configuratie niet zelf aan."
+        _password_log error "Wachtwoordwijziging gestopt: het PAM-beleid wordt niet voor root afgedwongen ($_PW_PAM_DETAIL). Primous past de door USG beheerde PAM-configuratie niet zelf aan."
         return 1
     fi
     if [[ "$mode" == "none" ]]; then
-        log_error "Wachtwoordwijziging verplicht voor '$_PW_USER' ($_PW_DETAIL), maar er is geen veilige invoer. Gestopt zonder wijziging."
+        _password_log error "Wachtwoordwijziging verplicht voor '$_PW_USER' ($_PW_DETAIL), maar er is geen veilige invoer. Gestopt zonder wijziging."
         return 1
     fi
     if [[ "$mode" == "file" ]] && ! _password_read_file pw; then
-        log_error "Wachtwoordwijziging gestopt: $_PW_REASON."
+        _password_log error "Wachtwoordwijziging gestopt: $_PW_REASON."
         return 1
     fi
     if [[ "$mode" == "interactive" ]] && ! _password_read_interactive pw; then
-        log_error "Wachtwoordwijziging gestopt: $_PW_REASON."
+        _password_log error "Wachtwoordwijziging gestopt: $_PW_REASON."
         return 1
     fi
-    printf '%s' "$pw" | log_secret_register
+    printf '%s' "$pw" | _password_secret_register
     if ! _password_change pw; then
         pw=""
         unset pw
-        log_error "Wachtwoord van '$_PW_USER' niet gewijzigd: $_PW_REASON."
+        _password_log error "Wachtwoord van '$_PW_USER' niet gewijzigd: $_PW_REASON."
         return 1
     fi
     pw=""
     unset pw
-    log_info "Wachtwoord van '$_PW_USER' gewijzigd via PAM."
+    _password_log info "Wachtwoord van '$_PW_USER' gewijzigd via PAM."
     _PASSWORD_OUTCOME="changed"
     return 0
 }

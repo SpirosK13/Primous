@@ -347,15 +347,18 @@ shadow-utils).
 
 **Integratie in de orchestrator (open, eigenaar #7):**
 
-- `source modules/password.sh` en `password` in de modulelijst van `bootstrap.sh` na de
-  firewall (stap 14) en vóór LUKS (stap 16) en de eindaudit.
+- In `CHAIN` van `bootstrap.sh` de regel `password gepland #19 full` wijzigen in
+  `password module #19 full` (positie: na `firewall`, vóór `luks`). De bestaande test
+  *modulecontract: iedere module staat in de keten en omgekeerd* in
+  `tests/bootstrap.bats` eist dat zodra `modules/password.sh` bestaat; deze branch wijzigt
+  `bootstrap.sh` niet (eigendom #7), dus die test faalt tot deze regel is aangepast.
 - Opties `--change-password` (zet `PRIMOUS_PASSWORD_CHANGE=1`) en
   `--password-file FILE` (zet `PRIMOUS_PASSWORD_FILE`, alleen het pad) toevoegen aan het
   argumentenparsen en `--help`; beide als `readonly` exporteren vóór de eerste module.
-- `mod_password_preflight` aanroepen in de preflightfase (T13);
-  `PRIMOUS_ORIG_USER`/`PRIMOUS_ORIG_UID` vóór de rechtenverhoging vastleggen.
-- `lib/log.sh` en `lib/py/report.py` (#11) moeten aanwezig zijn; tot dan bestaan alleen de
-  testdoubles onder `tests/password/`.
+  Zonder deze opties kan de module alleen een verlopen wachtwoord afhandelen.
+- `lib/log.sh` en `lib/py/report.py` (#11): zolang die ontbreken, logt de module via
+  `say`/`warn`/`error` uit `lib/core.sh` en worden controles alleen gelogd; de uitkomst
+  (exitcode) van `validate` verandert daardoor niet. Systeempaden lopen via `core_path`.
 
 **Beslispunten (M):**
 

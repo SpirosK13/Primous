@@ -291,9 +291,11 @@ Werking en beslispunten: [ARCHITECTURE.md](ARCHITECTURE.md#module-password-gebru
   `pam_enforce_for_root` (kritiek bij een verzoek of wijziging, anders waarschuwing),
   `change` (alleen bij een verzoek of wijziging) en `aging` (waarschuwing).
 - Geen `backup_register` voor `/etc/shadow` (beslispunt M-PW2).
-- Testhaken: paden via `PRIMOUS_TEST_ROOT` (`/etc/passwd`, `/etc/shadow`,
-  `/etc/login.defs`, `/etc/pam.d`, `/etc/security`, `/dev/tty`) en de dag via
-  `PRIMOUS_TEST_TODAY`, die alleen meetelt als `PRIMOUS_TEST_ROOT` gezet is.
+- Testhaken: paden via `core_path` (of `PRIMOUS_TEST_ROOT` in de losse moduletests):
+  `/etc/passwd`, `/etc/shadow`, `/etc/login.defs`, `/etc/pam.d`, `/etc/security`,
+  `/dev/tty`; de dag via `PRIMOUS_TEST_TODAY`, die alleen meetelt als `PRIMOUS_TEST_ROOT`
+  gezet is. In de testcontext moeten wachtwoordbestand en map van de uitvoerende
+  gebruiker zijn in plaats van root, zoals bij `core_secret_file_check` (#7).
 
 ## Ondersteunde Ubuntu-versies (eigenaar #7, B1)
 

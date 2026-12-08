@@ -7,8 +7,10 @@
 # $PRIMOUS_TEST_RC_LOG en de exitcode van de driver is die van de laatste.
 set -euo pipefail
 
-# shellcheck source=tests/password/log_stub.bash
-source "$PRIMOUS_TEST_STUBS/log_stub.bash"
+if [[ -z "${PRIMOUS_TEST_NO_LOG_STUB:-}" ]]; then
+    # shellcheck source=tests/password/log_stub.bash
+    source "$PRIMOUS_TEST_STUBS/log_stub.bash"
+fi
 # shellcheck source=modules/password.sh
 source "$PRIMOUS_ROOT/modules/password.sh"
 

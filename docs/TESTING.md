@@ -177,7 +177,10 @@ wachtwoordbestand; PAM-configuratie zonder `enforce_for_root`, met `enforcing=0`
 niet-verplichte module of zonder `pam_pwquality`; PAM-afwijzing en een succesmelding zonder
 bijgewerkte `/etc/shadow` (foutinjectie); andere accounts ongewijzigd. Secretafscherming:
 het testwachtwoord komt niet voor in argv, de omgeving en de commandoregel van het
-ouderproces van `chpasswd`, het log, het rapport of de uitvoer.
+ouderproces van `chpasswd`, het log, het rapport of de uitvoer. Ook het gedrag zonder
+`lib/log.sh` en `report.py` (terugval op `lib/core.sh`) is getest. De tests draaien als
+gewone gebruiker (CI) en als root; alleen de test met een map van een andere eigenaar
+vereist root en slaat zichzelf anders over.
 
 **Gepland, VM-scenario's via [#25](https://github.com/SpirosK13/Primous/issues/25)**
 (22.04 en 24.04, nog niet uitvoerbaar). Ieder scenario legt vóór de test `/etc/shadow`

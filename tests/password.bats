@@ -512,7 +512,14 @@ teardown() {
 @test "wachtwoordbestand van een andere eigenaar wordt geweigerd" {
     export PRIMOUS_PASSWORD_CHANGE=1
     make_password_file
-    chown 65534 "$PRIMOUS_PASSWORD_FILE"
+    if [[ $EUID -eq 0 ]]; then
+        chown 65534 "$PRIMOUS_PASSWORD_FILE"
+    else
+        # Zonder root kan de test geen bestand van een ander maken; een bestaand
+        # systeembestand van root heeft dezelfde eigenschap (de inhoud wordt niet gelezen).
+        export PRIMOUS_PASSWORD_FILE=/etc/passwd
+        [[ "$(stat -c %u /etc/passwd)" == 0 ]]
+    fi
     run_mod apply
     [ "$status" -ne 0 ]
     [[ "$output" == *"eigenaar is niet root"* ]]
@@ -638,4 +645,35 @@ teardown() {
     refute grep -qF '$y$' "$PRIMOUS_TEST_REPORT_LOG"
     refute grep -qF '$y$' "$PRIMOUS_TEST_LOG"
     assert_secret_hidden
+}
+
+@test "map van het wachtwoordbestand van een andere eigenaar wordt geweigerd" {
+    [[ $EUID -eq 0 ]] || skip "vereist root om een map van een andere eigenaar te maken"
+    export PRIMOUS_PASSWORD_CHANGE=1
+    make_password_file
+    chown 65534 "$T/secret"
+    run_mod apply
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"bovenliggende map is niet van root"* ]]
+    chpasswd_not_called
+}
+
+# --- Zonder lib/log.sh en report.py (#11) ----------------------------------------
+
+@test "zonder lib/log.sh en report.py: loggen via terugval, uitkomst ongewijzigd" {
+    export PRIMOUS_TEST_NO_LOG_STUB=1
+    mv "$T/primous/lib/py/report.py" "$T/report.weg"
+    export PRIMOUS_PASSWORD_CHANGE=1
+    tty_input "$PW_SECRET" "$PW_SECRET"
+    run_mod apply validate
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Controle password.change (critical): ok"* ]]
+    [ ! -s "$PRIMOUS_TEST_REPORT_LOG" ]
+    assert_secret_hidden
+
+    write_shadow_alice '$y$j9T$oud$hash' 0 0 99999 7 '' ''
+    export PRIMOUS_PASSWORD_CHANGE=0 PRIMOUS_INTERACTIVE=0
+    run_mod validate
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Controle password.status (critical): mislukt"* ]]
 }
