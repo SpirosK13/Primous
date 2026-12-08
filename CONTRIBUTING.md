@@ -52,6 +52,7 @@ en (voor de documentatie- en releasecontroles) Node.js 22 (minimaal 22.14) en Py
 | Interne links en ankers | `npx remark --frail --quiet --no-stdout .` |
 | Versiebeleid (repository) | `python3 -I scripts/check_release_policy.py repo` |
 | Releasebeleid (semantic-release dry-run op testrepository's) | `node release/plugin.test.mjs` |
+| Rulesets tegen de gewenste toestand (maintainer, met live gegevens) | zie [Rulesets als code](#rulesets-als-code) |
 
 Zie [docs/TESTING.md](docs/TESTING.md) voor de volledige teststrategie.
 
@@ -262,9 +263,12 @@ controleert ze onder **Settings** van de repository.
 | Standaardbranch | Settings → General | `main` |
 | Merge-methode | Settings → General → Pull Requests | alleen *Allow squash merging*, standaardcommitbericht met de PR-titel als titel |
 | Branches opruimen | Settings → General → Pull Requests | *Automatically delete head branches* aan |
-| Ruleset `main` | Settings → Rules → Rulesets | PR verplicht, alleen squash, lineaire historie, geen verwijdering of force push, verplichte checks (zie hieronder), geen bypass |
-| Ruleset `tags` | Settings → Rules → Rulesets | `refs/tags/v*`: geen verwijdering, wijziging of force push, geen bypass; aanmaken bewust niet beperkt (besluit M2.2, zie [Tagbescherming](#tagbescherming-en-github_token)) |
+| Ruleset `main` | Settings → Rules → Rulesets | volgens [`.github/rulesets/main.json`](.github/rulesets/main.json): PR verplicht, alleen squash, lineaire historie, geen verwijdering of force push, verplichte checks met bron GitHub Actions (zie hieronder), geen bypass |
+| Ruleset `tags` | Settings → Rules → Rulesets | volgens [`.github/rulesets/tags.json`](.github/rulesets/tags.json): `refs/tags/v*`, geen verwijdering, wijziging of force push, geen bypass; aanmaken bewust niet beperkt (besluit M2.2, zie [Tagbescherming](#tagbescherming-en-github_token)) |
 | Immutable releases | Settings → General → Releases | uit (besluit M4) |
+| Workflowrechten | Settings → Actions → General → *Workflow permissions* | *Read repository contents and packages permissions*; *Allow GitHub Actions to create and approve pull requests* uit |
+| Toegestane acties | Settings → Actions → General → *Actions permissions* | alleen acties van GitHub (`actions/*`), zonder geverifieerde makers of andere patronen; op 2026-12-08 stonden geverifieerde makers nog aan ([onderzoek, §10](docs/research/release-tagbescherming.md#10-actions-beleid-gelezen-op-2026-12-08)) |
+| SHA-pinning afdwingen | Settings → Actions → General | *Require actions to be pinned to a full-length commit SHA* aan, na de merge van PR #29; op 2026-12-08 nog uit |
 | Environment `ubuntu-pro` | Settings → Environments | *Deployment branches and tags*: alleen `main`; secret `PRO_TOKEN` staat hier en **niet** als repository-secret |
 | Private vulnerability reporting | Settings → Security | ingeschakeld (zie [SECURITY.md](SECURITY.md)) |
 
@@ -289,8 +293,8 @@ De Ruleset `tags` beschermt bestaande `v*`-tags tegen wijzigen, verwijderen en f
 zonder bypass. Het **aanmaken** van tags is bewust niet beperkt (besluit M2.2). *Restrict
 creations* zou ook de release blokkeren: met uitsluitend `GITHUB_TOKEN` (besluit M2.1)
 bestaat in deze repository geen bypass die alleen het releasemechanisme doorlaat. Dat is
-aangetoond in het onderzoek van issue [#5](https://github.com/SpirosK13/Primous/issues/5)
-(PR [#30](https://github.com/SpirosK13/Primous/pull/30)).
+aangetoond in het onderzoek van issue [#5](https://github.com/SpirosK13/Primous/issues/5):
+[docs/research/release-tagbescherming.md](docs/research/release-tagbescherming.md).
 
 Gebruikers met schrijfrechten en workflows met `contents: write` kunnen dus een releasetag
 maken. De maintainer heeft dat risico geaccepteerd. Maak daarom nooit handmatig een
@@ -299,25 +303,72 @@ historie (zie [Herstel](#herstel-van-een-onvolledige-release)). Zie
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#releasebeveiliging-b2-besluiten-m1m4) en
 [SECURITY.md](SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos).
 
+### Rulesets als code
+
+De gewenste toestand van de Rulesets staat in [`.github/rulesets/`](.github/rulesets/),
+in het exportformaat van de REST API. De sleutel `_primous` (beschrijving en eventuele
+open beslispunten) is alleen voor de controle en gaat niet naar GitHub.
+[`scripts/check_rulesets.py`](scripts/check_rulesets.py) vergelijkt de live Rulesets met
+die bestanden. Het script is alleen-lezen: het gebruikt geen netwerk en geen credentials.
+Er is bewust geen workflow die Rulesets leest of schrijft (zie het onderzoek, §6).
+
+**Controleren** (maintainer, met de eigen `gh`-sessie; alleen lezen):
+
+```bash
+d="$(mktemp -d)"
+gh api repos/SpirosK13/Primous/rulesets > "$d/index.json"
+for id in $(gh api repos/SpirosK13/Primous/rulesets --jq '.[].id'); do
+    gh api "repos/SpirosK13/Primous/rulesets/$id" > "$d/$id.json"
+done
+python3 -I scripts/check_rulesets.py check --desired .github/rulesets \
+    --index "$d/index.json" $(for f in "$d"/[0-9]*.json; do printf -- '--live %s ' "$f"; done)
+```
+
+Exitcode 0 betekent conform, 1 afwijkingen (iedere afwijking staat op een regel
+`AFWIJKING:`), 2 ongeldige of onvolledige invoer en 3 conform met open beslispunten.
+Ontbreekt `bypass_actors` in de gegevens, dan faalt de controle: het script neemt nooit
+aan dat er geen bypass is.
+
+**Toepassen** (handmatig door de maintainer, na review van de wijziging in
+`.github/rulesets/`):
+
+1. Bepaal het id: `gh api repos/SpirosK13/Primous/rulesets --jq '.[] | "\(.id) \(.name)"'`.
+2. Bekijk de payload: `python3 -I scripts/check_rulesets.py payload .github/rulesets/main.json`.
+3. Pas toe:
+   `python3 -I scripts/check_rulesets.py payload .github/rulesets/main.json | gh api --method PUT repos/SpirosK13/Primous/rulesets/<id> --input -`.
+   Een nieuwe ruleset maak je met `--method POST repos/SpirosK13/Primous/rulesets`.
+   Via de UI kan het ook: Settings → Rules → Rulesets.
+4. Controleer daarna opnieuw (zie boven). Verwacht: exitcode 0, geen `AFWIJKING`.
+
+Wijzig een Ruleset nooit alleen in de UI: werk eerst het bestand bij in een PR, zodat
+code en instelling gelijk blijven. Een genomen besluit over een beslispunt komt in de
+regels zelf te staan, en het beslispunt verdwijnt dan.
+
 ### Verplichte statuschecks voor `main`
 
-`shellcheck`, `shfmt`, `bats`, `integration`, `commitlint` en `docs`, aangevuld met
-`release-policy` zodra die na de eerste geslaagde run is toegevoegd (stappen hieronder).
+`shellcheck`, `shfmt`, `bats`, `integration`, `commitlint`, `docs` en `release-policy`,
+alle met bron *GitHub Actions* (`integration_id` 15368), zodat een gelijknamige status
+van een andere bron niet telt. Zo staat het in
+[`.github/rulesets/main.json`](.github/rulesets/main.json). Op 2026-12-08 ontbraken live
+nog `release-policy` en de vaste bron van vijf checks; de maintainer past dat toe zoals
+beschreven in [Rulesets als code](#rulesets-als-code).
 Dezelfde checks (behalve `commitlint`, dat alleen bij PR's draait) vereist de
 [releasegate](docs/TESTING.md#releasegate) op de te publiceren commit.
 
 De checks `docs` ([`.github/workflows/docs.yml`](.github/workflows/docs.yml)) en
 `release-policy` ([`.github/workflows/release-policy.yml`](.github/workflows/release-policy.yml))
 draaien bij iedere PR naar `main` (ook bij een gewijzigde titel of beschrijving) en bij
-pushes naar `main`, zonder path-filter, zodat ze nooit ontbreken. Voeg een nieuwe check na
-de eerste geslaagde run toe aan de Ruleset `main`:
-
-1. Settings → Rules → Rulesets → `main` → *Require status checks to pass*.
-2. *Add checks* → bijv. `release-policy` (bron: GitHub Actions) → *Save changes*.
+pushes naar `main`, zonder path-filter, zodat ze nooit ontbreken. Een nieuwe check komt
+na de eerste geslaagde run in de Ruleset `main`: voeg hem in een PR toe aan
+[`.github/rulesets/main.json`](.github/rulesets/main.json) en pas het bestand toe zoals
+beschreven in [Rulesets als code](#rulesets-als-code). In de UI gaat dat via Settings →
+Rules → Rulesets → `main` → *Require status checks to pass* → *Add checks* (bron: GitHub
+Actions) → *Save changes*.
 
 **Controleren:** open een PR waarin de documentatie- of versie-impact niet is ingevuld;
 de check `docs` of `release-policy` faalt en de knop *Squash and merge* is geblokkeerd.
 
-**Herstellen:** zet ontbrekende checks of regels terug via dezelfde schermen. Gebruik
-geen bypass-actoren; afstemming van Rulesets, tagbescherming en Actions-beleid gebeurt in
-issue [#5](https://github.com/SpirosK13/Primous/issues/5).
+**Herstellen:** zet ontbrekende checks of regels terug door de bestanden in
+`.github/rulesets/` opnieuw toe te passen ([Rulesets als code](#rulesets-als-code)).
+Gebruik geen bypass-actoren; afstemming van Rulesets, tagbescherming en Actions-beleid
+gebeurt in issue [#5](https://github.com/SpirosK13/Primous/issues/5).

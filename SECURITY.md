@@ -44,6 +44,11 @@ behandeld.
   commit van `main`, herstel alleen na toestemming van de maintainer. Er wordt niets naar
   `main` geschreven. Zie [CONTRIBUTING.md](CONTRIBUTING.md#versiebeheer) en de
   [releasebeveiliging](#releasebeveiliging-en-geaccepteerde-restrisicos) hieronder.
+- **Beschermde refs als code.** De Rulesets voor `main` en `v*`-tags zijn vastgelegd in
+  `.github/rulesets/` en worden alleen-lezend gecontroleerd met
+  `scripts/check_rulesets.py`. Wijzigingen lopen via een PR en worden daarna door de
+  maintainer toegepast; zie [CONTRIBUTING.md](CONTRIBUTING.md#rulesets-als-code). Geen
+  bypass-actoren.
 - **Archief controleren.** Controleer een gedownload distributiearchief met het
   bijbehorende `.sha256`-bestand (`sha256sum -c`). Dat toont aan dat de download
   onbeschadigd is, niet wie de release heeft gemaakt.

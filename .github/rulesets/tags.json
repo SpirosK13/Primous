@@ -1,0 +1,20 @@
+{
+  "_primous": {
+    "beschrijving": "Gewenste toestand van de Ruleset 'tags' (issue #5), volgens besluit M2.2 van de maintainer (2026-12-08): bestaande v*-tags niet wijzigen, verwijderen of force-pushen; geen bypass; bewust geen 'creation' (Restrict creations), omdat dat met uitsluitend GITHUB_TOKEN (M2.1) ook de release blokkeert. Restrisico geaccepteerd; zie SECURITY.md en docs/research/release-tagbescherming.md. Exportformaat van de REST API; de sleutel '_primous' gebruikt alleen scripts/check_rulesets.py en gaat niet naar GitHub."
+  },
+  "name": "tags",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/tags/v*"],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [],
+  "rules": [
+    { "type": "deletion" },
+    { "type": "update" },
+    { "type": "non_fast_forward" }
+  ]
+}
