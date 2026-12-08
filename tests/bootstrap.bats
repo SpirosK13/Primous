@@ -776,6 +776,12 @@ teardown() {
     cp "$ETC/nftables.conf" "$BATS_TEST_TMPDIR/conf1"
     cp "$ETC/inet-filter.rules" "$BATS_TEST_TMPDIR/rules1"
     sleep 1
+    # usg fix vraagt een herstart (#24): herstart en hervalidatie simuleren, anders
+    # weigert de tweede run in de preflight. De hervalidatie eindigt nu met failed
+    # (#23 ontbreekt); een nieuwe volledige run is dan toegestaan.
+    new_boot
+    run_bootstrap --revalidate
+    [ "$status" -eq 1 ]
     run_bootstrap --yes
     [ "$status" -eq 0 ]
     cmp "$BATS_TEST_TMPDIR/conf1" "$ETC/nftables.conf"

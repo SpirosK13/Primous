@@ -1,0 +1,25 @@
+# Primous: eenmalige hervalidatie na herstart (issue #24).
+# Sjabloon: modules/reboot.sh vult in ExecStart de installatiemap in en installeert
+# de unit alleen als die map volledig van root is en niet schrijfbaar voor anderen.
+#
+# - Draait alleen als de marker bestaat (ConditionPathExists); zonder marker wordt de
+#   unit stil overgeslagen, dus geen herhaling na een afgeronde hervalidatie.
+# - Geen automatische herhaling en geen herstart vanuit de dienst: lusbeveiliging. Een mislukte
+#   hervalidatie blijft zichtbaar als mislukte unit en als status failed in de marker.
+# - LUKS wordt niet omzeild: de dienst start pas nadat het systeem handmatig is
+#   ontgrendeld en volledig is opgestart.
+[Unit]
+Description=Primous: eenmalige hervalidatie na herstart
+Documentation=https://github.com/SpirosK13/Primous/issues/24
+ConditionPathExists=/var/lib/primous/pending-revalidation
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target nftables.service
+
+[Service]
+Type=oneshot
+ExecStart=@PRIMOUS_ROOT@/bootstrap.sh --revalidate
+TimeoutStartSec=30min
+StandardInput=null
+
+[Install]
+WantedBy=multi-user.target

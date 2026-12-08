@@ -28,6 +28,18 @@ uitbreidingen. Lokale commando's staan in
   Pro-token nooit in argumenten, de omgeving van subprocessen of de uitvoer; de lock
   (tweede uitvoering geweigerd met exitcode 4, geen verouderde lock); de afscherming van
   de testhaken; het modulecontract.
+- `tests/reboot.bats` (voorbereid voor [#24](https://github.com/SpirosK13/Primous/issues/24),
+  niet op `main`): herstartbeheer en hervalidatie met nep-`needrestart` en nep-`systemctl`;
+  er wordt nooit echt herstart en niets op de host geïnstalleerd. Getest worden onder meer:
+  `--yes` zonder `--reboot` herstart nooit; `--reboot` alleen bij een volledige uitvoering
+  en pas na marker, dienst en opruimen van tijdelijke geheimen; herstartredenen
+  (reboot-required(.pkgs), kernel en microcode via needrestart, terugval op `/boot`,
+  onbekend telt als herstartbehoefte); blokkade van nieuwe uitvoeringen; hervalidatie na
+  een nieuw boot-ID met `not_implemented` voor #23 en #8; lusbeveiliging en `--retry`;
+  lock; de unit en de controle van de installatiemap; de rapportkoppeling met een
+  nep-`report.py` (`tests/fixtures/report_mock.py`, alleen in een kopie van de boom); de
+  strikte marker in `lib/py/revalidation.py`. De echte herstart met LUKS is gepland in de
+  VM-acceptatie (#25).
 - `tests/policy.bats`: de lezer van het centrale beleid (`lib/py/policy.py`), ook met
   ongeldige invoer (dubbele of onbekende sleutels, `NaN`, niet-LTS-versies, symlinks).
 - Iedere test maakt een eigen testmap met het markeringsbestand `.primous-test-root` en

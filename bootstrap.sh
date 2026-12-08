@@ -16,6 +16,14 @@
 #                         bootstrap.
 #   --skip-cis            Verouderd, niet voor normaal gebruik: gelijk aan
 #                         '--module packages' (alleen apt-updates)
+#   --reboot              Toestemming om na een volledige uitvoering te herstarten als
+#                         dat nodig is. Zonder deze optie wordt nooit herstart, ook
+#                         niet met --yes; er volgt dan alleen een melding.
+#   --revalidate          Eenmalige hervalidatie na een herstart (normaal gestart door
+#                         de dienst primous-revalidate.service); wijzigt niets aan het
+#                         systeem en herstart nooit
+#   --retry               Met --revalidate: een eerder mislukte hervalidatie handmatig
+#                         opnieuw proberen (herstelroute)
 #   --pro-token-file FILE Ubuntu Pro koppelen met het token uit FILE (eigenaar root,
 #                         rechten 600 of 400, geen symlink)
 #   -y, --yes             Niet om bevestiging vragen; alle controles blijven actief
@@ -23,8 +31,9 @@
 #   -h, --help            Deze hulp tonen
 #
 # Exitcodes: 0 uitgevoerd (of bevestiging afgewezen, niets gewijzigd), 1 fout
-# tijdens de uitvoering, 2 ongeldig gebruik, 3 geweigerd in de preflight (niets
-# gewijzigd), 4 er is al een andere Primous-uitvoering actief.
+# tijdens de uitvoering of mislukte hervalidatie, 2 ongeldig gebruik, 3 geweigerd in
+# de preflight (niets gewijzigd; ook: herstart en hervalidatie staan nog open), 4 er is
+# al een andere Primous-uitvoering actief.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -45,15 +54,16 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # MODI    full     volledige keten (standaard)
 #         audit    --audit-only (diagnostisch)
 #         altijd   afrondingshook, ook bij --module
+#         herval   hervalidatie na herstart (--revalidate): alleen 'validate' (#24)
 readonly CHAIN=(
     "config        gepland #14 full"
-    "preflight     module  #7  full,audit"
+    "preflight     module  #7  full,audit,herval"
     "backup        gepland #10 full"
     "netprep       gepland #18 full"
-    "pro           module  #7  full,audit"
-    "packages      module  #7  full,audit"
-    "usg           module  #8  full,audit"
-    "cis           module  #8  full"
+    "pro           module  #7  full,audit,herval"
+    "packages      module  #7  full,audit,herval"
+    "usg           module  #8  full,audit,herval"
+    "cis           module  #8  full,herval"
     "cis_baseline  gepland #8  full"
     "locale        gepland #15 full"
     "fqdn          gepland #16 full"
@@ -61,13 +71,14 @@ readonly CHAIN=(
     "nts           gepland #18 full"
     "apt_sources   gepland #21 full"
     "auto_updates  gepland #22 full"
-    "firewall      module  #9  full"
+    "firewall      module  #9  full,herval"
     "password      gepland #19 full"
     "luks          gepland #20 full"
     "cis_audit     module  #8  full,audit"
-    "validation    gepland #23 full"
+    "cis_postboot  gepland #8  herval"
+    "validation    gepland #23 full,herval"
     "report        gepland #11 full"
-    "reboot        module  #24 full,audit,altijd"
+    "reboot        module  #24 full,audit,altijd,herval"
 )
 
 declare -A CHAIN_TYPE=() CHAIN_OWNER=() CHAIN_MODES=() STEP_STATUS=()
@@ -141,6 +152,9 @@ MODULE=""
 ASSUME_YES=0
 SKIP_CIS=0
 AUDIT_ONLY=0
+REVALIDATE=0
+RETRY=0
+PRIMOUS_ALLOW_REBOOT=0
 PRIMOUS_PRO_TOKEN_FILE=""
 ORIG_ARGS=("$@")
 
@@ -157,6 +171,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --skip-cis) SKIP_CIS=1 ;;
         --audit-only) AUDIT_ONLY=1 ;;
+        --reboot) PRIMOUS_ALLOW_REBOOT=1 ;;
+        --revalidate) REVALIDATE=1 ;;
+        --retry) RETRY=1 ;;
         --pro-token-file)
             [[ $# -ge 2 && -n "$2" ]] || die_usage "--pro-token-file verwacht een bestand."
             if [[ "$2" == /* ]]; then
@@ -184,8 +201,17 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-if [[ $((SKIP_CIS + AUDIT_ONLY + (${#MODULE} > 0 ? 1 : 0))) -gt 1 ]]; then
-    die_usage "--module, --audit-only en --skip-cis kunnen niet worden gecombineerd."
+if [[ $((SKIP_CIS + AUDIT_ONLY + REVALIDATE + (${#MODULE} > 0 ? 1 : 0))) -gt 1 ]]; then
+    die_usage "--module, --audit-only, --revalidate en --skip-cis kunnen niet worden gecombineerd."
+fi
+if [[ $RETRY -eq 1 && $REVALIDATE -eq 0 ]]; then
+    die_usage "--retry is alleen bruikbaar met --revalidate."
+fi
+if [[ $PRIMOUS_ALLOW_REBOOT -eq 1 && $((SKIP_CIS + AUDIT_ONLY + REVALIDATE + ${#MODULE})) -gt 0 ]]; then
+    die_usage "--reboot is alleen toegestaan bij een volledige uitvoering; de hervalidatie herstart nooit."
+fi
+if [[ $REVALIDATE -eq 1 && -n "$PRIMOUS_PRO_TOKEN_FILE" ]]; then
+    die_usage "--pro-token-file is niet bruikbaar met --revalidate."
 fi
 if [[ $SKIP_CIS -eq 1 ]]; then
     MODULE="packages"
@@ -197,7 +223,11 @@ if [[ -n "$MODULE" ]]; then
         die_usage "Module '$MODULE' is nog niet geïmplementeerd (gepland in ${CHAIN_OWNER[$MODULE]})."
 elif [[ $AUDIT_ONLY -eq 1 ]]; then
     MODE="audit-only"
+elif [[ $REVALIDATE -eq 1 ]]; then
+    MODE="revalidate"
 fi
+# Gelezen door modules/reboot.sh (#24); --yes is nooit een herstarttoestemming.
+readonly PRIMOUS_ALLOW_REBOOT
 
 # --- Selectie uit de keten -----------------------------------------------------
 SELECTED=()
@@ -205,6 +235,7 @@ for id in "${CHAIN_IDS[@]}"; do
     case "$MODE" in
         full) mode_tag=full ;;
         audit-only) mode_tag=audit ;;
+        revalidate) mode_tag=herval ;;
         *) mode_tag=altijd ;;
     esac
     if [[ "$id" == "$MODULE" ]] || has_mode "$id" "$mode_tag"; then
@@ -245,6 +276,41 @@ for id in "${SELECTED[@]}"; do
 done
 if [[ "$MODE" == "module" ]]; then
     requires_closure "$MODULE"
+fi
+
+# --- Hervalidatie na herstart (#24): alleen 'validate', geen wijzigingen, geen herstart --
+if [[ "$MODE" == "revalidate" ]]; then
+    core_set_phase revalidate
+    step "Hervalidatie na herstart"
+    reboot_revalidate_begin "$RETRY"
+    FAILED_STEPS=()
+    NI_STEPS=()
+    OK_STEPS=()
+    for id in "${SELECTED[@]}"; do
+        if [[ "${CHAIN_TYPE[$id]}" != "module" ]]; then
+            NI_STEPS+=("$id (${CHAIN_OWNER[$id]})")
+            continue
+        fi
+        core_set_phase revalidate "$id"
+        # Als achtergrondtaak, zodat 'set -e' binnen de module werkzaam blijft en een
+        # mislukking toch kan worden vastgelegd (niet in een conditionele context).
+        "mod_${id}_validate" &
+        pid=$!
+        rc=0
+        wait "$pid" || rc=$?
+        if [[ $rc -eq 0 ]]; then
+            OK_STEPS+=("$id")
+        else
+            FAILED_STEPS+=("$id")
+        fi
+    done
+    core_set_phase revalidate
+    echo "Geslaagd: ${OK_STEPS[*]}"
+    [[ ${#FAILED_STEPS[@]} -eq 0 ]] || echo "Mislukt: ${FAILED_STEPS[*]}"
+    [[ ${#NI_STEPS[@]} -eq 0 ]] || echo "not_implemented (gepland): ${NI_STEPS[*]}"
+    reboot_revalidate_finish "${FAILED_STEPS[*]}" "${NI_STEPS[*]}"
+    lock_release primous
+    exit "$PRIMOUS_EXIT_OK"
 fi
 
 # --- Preflight: alleen lezen; een weigering stopt vóór iedere wijziging (exitcode 3) --
@@ -333,3 +399,5 @@ case "$PRIMOUS_MODE" in
         ;;
 esac
 lock_release primous
+# Herstart alleen met --reboot en alleen als modules/reboot.sh dat heeft vastgesteld.
+reboot_finalize
