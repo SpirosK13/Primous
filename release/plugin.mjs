@@ -70,6 +70,11 @@ export function loadPolicy(cwd) {
   if (typeof policy.allow_1_0_0 !== "boolean") {
     throw new Error("release/policy.json: 'allow_1_0_0' moet true of false zijn.");
   }
+  for (const key of ["changelog_history_until", "manual_releases_until"]) {
+    if (key in policy && !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(policy[key])) {
+      throw new Error(`release/policy.json: '${key}' moet een versie X.Y.Z zijn.`);
+    }
+  }
   return policy;
 }
 

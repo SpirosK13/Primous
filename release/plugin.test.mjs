@@ -29,7 +29,17 @@ import {
   repositoryWebUrl,
   verifyRelease,
 } from "./plugin.mjs";
-import { assetNames, buildAssets, recoverRelease, releaseNotes } from "./recover.mjs";
+import {
+  PUBLISH_STEP,
+  RELEASE_WORKFLOW,
+  assetNames,
+  buildAssets,
+  collectEvidence,
+  gateRunner,
+  recoverRelease,
+  releaseJobName,
+  releaseNotes,
+} from "./recover.mjs";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugin.mjs");
 const CLOSED = { allow_1_0_0: false };
@@ -361,27 +371,76 @@ describe("semantic-release met gegevens van de releasegate", () => {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Repository met de echte build-dist.sh en een tag v0.2.0 (alsof semantic-release
-// de tag al had gepusht voordat de upload mislukte).
+// Repository die de echte migratie nabootst: v0.1.0 is de handmatige release van
+// vóór de automatisering (met VERSION in de bron en zonder assets); de commit
+// voor v0.2.0 verwijdert VERSION, zoals PR #29 doet. Daarna nog een commit.
+const GATE_CONFIG = {
+  checks: [{ name: "bats", workflow: ".github/workflows/ci.yml", events: ["push"] }],
+  conditional: [
+    {
+      description: "CIS",
+      paths: ["bootstrap.sh"],
+      checks: [{ name: "cis (fix)", workflow: ".github/workflows/integration-cis.yml", events: ["workflow_dispatch"] }],
+    },
+  ],
+};
+const REPOSITORY = "SpirosK13/Primous";
+
 function taggedRepo() {
   const base = mkdtempSync(path.join(tmpdir(), "primous-recover-"));
   const work = path.join(base, "work");
   execFileSync("git", ["init", "-q", "-b", "main", work], { env: gitEnv() });
-  execFileSync("mkdir", ["-p", path.join(work, "scripts"), path.join(work, "release")]);
+  execFileSync("mkdir", ["-p", path.join(work, "scripts"), path.join(work, "release"), path.join(work, ".github")]);
   execFileSync("cp", [path.join(ROOT, "scripts", "build-dist.sh"), path.join(work, "scripts")]);
   execFileSync("cp", [path.join(ROOT, ".gitattributes"), path.join(ROOT, "bootstrap.sh"), work]);
-  writeFileSync(path.join(work, "release", "policy.json"), JSON.stringify({ ...CLOSED, changelog_history_until: "0.1.0" }));
+  writeFileSync(
+    path.join(work, "release", "policy.json"),
+    JSON.stringify({ ...CLOSED, changelog_history_until: "0.1.0", manual_releases_until: "0.1.0" }),
+  );
+  writeFileSync(path.join(work, "VERSION"), "0.1.0\n");
   git(work, "add", ".");
   git(work, "commit", "-q", "-m", "chore: start");
   git(work, "tag", "v0.1.0");
-  git(work, "commit", "-q", "--allow-empty", "-m", "feat: nieuw (#40)");
+  git(work, "rm", "-q", "VERSION");
+  writeFileSync(path.join(work, ".github", "release-gate.json"), JSON.stringify(GATE_CONFIG));
+  git(work, "add", ".");
+  git(work, "commit", "-q", "-m", "feat: nieuw (#40)");
   git(work, "tag", "v0.2.0");
   git(work, "commit", "-q", "--allow-empty", "-m", "fix: na de tag");
-  return { base, work };
+  return { base, work, sha: git(work, "rev-parse", "v0.2.0^{commit}") };
 }
 
-// Nep-API die de GitHub Releases-API nabootst en alle schrijfacties registreert.
-function fakeApi(releases, { failUpload } = {}) {
+// Workflow-run en jobs zoals de GitHub API ze geeft voor een publicerende releasejob.
+function releaseRun(sha, overrides = {}, job = {}) {
+  return {
+    run: {
+      id: 7000,
+      path: RELEASE_WORKFLOW,
+      event: "workflow_run",
+      head_branch: "main",
+      head_sha: sha,
+      repository: { full_name: REPOSITORY },
+      head_repository: { full_name: REPOSITORY },
+      ...overrides,
+    },
+    jobs: [
+      { name: "gate", head_sha: sha, conclusion: "success", steps: [] },
+      {
+        name: releaseJobName(sha),
+        head_sha: sha,
+        conclusion: "failure",
+        steps: [
+          { name: "semantic-release (dry-run)", conclusion: "skipped" },
+          { name: PUBLISH_STEP, conclusion: "failure" },
+        ],
+        ...job,
+      },
+    ],
+  };
+}
+
+// Nep-API die de GitHub Releases- en Actions-API nabootst en alle schrijfacties registreert.
+function fakeApi(releases, { failUpload, runs = [], checks = [], totalRuns } = {}) {
   const calls = [];
   let nextId = 100;
   return {
@@ -410,6 +469,18 @@ function fakeApi(releases, { failUpload } = {}) {
       calls.push(["download", asset.name]);
       return asset.content;
     },
+    async runsForCommit() {
+      return { total_count: totalRuns ?? runs.length, workflow_runs: runs.map((r) => r.run) };
+    },
+    async jobsForRun(id) {
+      return runs.find((r) => r.run.id === id)?.jobs ?? [];
+    },
+    async checkRuns() {
+      return { total_count: checks.length, check_runs: checks };
+    },
+    async statuses() {
+      return [];
+    },
   };
 }
 
@@ -420,8 +491,9 @@ describe("herstel van een onvolledige release", () => {
   const [archive, checksum] = assetNames("0.2.0");
   const notes = () =>
     releaseNotes({ cwd: repo.work, tag: "v0.2.0", previousTag: "v0.1.0", repositoryUrl: "https://github.com/SpirosK13/Primous" });
+  const ok = async () => [];
   const run = (api, extra = {}) =>
-    recoverRelease({ api, tag: "v0.2.0", cwd: repo.work, logger: silent, build: buildAssets, notes, ...extra });
+    recoverRelease({ api, tag: "v0.2.0", cwd: repo.work, logger: silent, build: buildAssets, notes, evidence: ok, ...extra });
 
   test("het archief wordt uit de getagde commit gebouwd, niet uit HEAD", () => {
     assert.match(checksum, /\.sha256$/);
@@ -507,10 +579,211 @@ describe("herstel van een onvolledige release", () => {
     assert.deepEqual(api.calls, []);
   });
 
+  // --- R12: migratie vanaf de handmatige release v0.1.0 ---
+
+  test("migratie: v0.1.0 (handmatig, zonder assets, VERSION in de bron) wordt nooit hersteld", async () => {
+    const api = fakeApi([{ id: 1, tag_name: "v0.1.0", draft: false, assets: [] }]);
+    let asked = false;
+    const evidence = async () => {
+      asked = true;
+      return [];
+    };
+    const result = await run(api, { tag: "v0.1.0", evidence });
+    assert.deepEqual(result, { state: "manual", missing: [] });
+    assert.deepEqual(api.calls, []);
+    assert.equal(asked, false);
+    assert.deepEqual(api.releases, [{ id: 1, tag_name: "v0.1.0", draft: false, assets: [] }]);
+    // Zonder deze uitzondering zou de eerste automatische release stranden:
+    assert.throws(() => buildAssets({ cwd: repo.work, tag: "v0.1.0", version: "0.1.0" }));
+  });
+
+  test("migratie: ook zonder GitHub Release voor v0.1.0 niets doen; v0.2.0 wordt wel beoordeeld", async () => {
+    assert.equal((await run(fakeApi([]), { tag: "v0.1.0", dryRun: true })).state, "manual");
+    assert.equal((await run(fakeApi([]), { dryRun: true })).state, "incomplete");
+  });
+
+  // --- R13: onvolledige of conflicterende assets ---
+
+  test("achtergebleven onvolledige asset met dezelfde naam: stoppen, niets wijzigen", async () => {
+    const releases = [
+      {
+        id: 1,
+        tag_name: "v0.2.0",
+        draft: true,
+        assets: [
+          { id: 2, name: archive, state: "uploaded", content: built.get(archive) },
+          { id: 3, name: checksum, state: "starter", content: Buffer.from("") },
+        ],
+      },
+    ];
+    const api = fakeApi(releases);
+    await assert.rejects(run(api), /onvolledige of dubbele assets: .*sha256 \(id 3, status starter\)/);
+    await assert.rejects(run(api, { dryRun: true }), /Niets gewijzigd/);
+    assert.deepEqual(api.calls, []);
+    // Veilige, herhaalbare route: alleen de onvolledige asset handmatig verwijderen, daarna opnieuw.
+    releases[0].assets = releases[0].assets.filter((asset) => asset.state === "uploaded");
+    const again = fakeApi(releases);
+    assert.equal((await run(again)).state, "recovered");
+    assert.deepEqual(again.calls.map((c) => c.slice(0, 2)), [["download", archive], ["upload", checksum], ["update", 1]]);
+  });
+
+  test("dubbele asset met een verwachte naam: stoppen, niets wijzigen", async () => {
+    const api = fakeApi([
+      {
+        id: 1,
+        tag_name: "v0.2.0",
+        draft: false,
+        assets: [
+          { id: 2, name: archive, state: "uploaded", content: built.get(archive) },
+          { id: 3, name: archive, state: "uploaded", content: built.get(archive) },
+        ],
+      },
+    ]);
+    await assert.rejects(run(api), /onvolledige of dubbele assets/);
+    assert.deepEqual(api.calls, []);
+  });
+
+  // --- R11: alleen herstellen met bewijs (fail closed) ---
+
+  test("onvoldoende bewijs: herstel en dry-run stoppen zonder schrijfactie", async () => {
+    const evidence = async () => ["geen geautoriseerde release-uitvoering"];
+    for (const dryRun of [false, true]) {
+      const api = fakeApi([]);
+      await assert.rejects(run(api, { evidence, dryRun }), /onvoldoende bewijs \(fail closed\)[\s\S]*geautoriseerde/);
+      assert.deepEqual(api.calls, []);
+    }
+  });
+
   test("semantic-release maakt bij een bestaande tag zelf niets opnieuw (daarom dit herstel)", async () => {
     const setup = scenario({ lastTag: "v0.1.0", commits: ["feat: a"] });
     git(setup.work, "tag", "v0.2.0");
     git(setup.work, "push", "-q", "--tags", "origin", "main");
     assert.equal(await dryRun(setup), null);
+  });
+});
+
+describe("bewijs voor herstel (review R11)", () => {
+  const repo = taggedRepo();
+  after(() => rmSync(repo.base, { recursive: true, force: true }));
+  const passing = async () => ({ code: 0, output: "BESLUIT: release toegestaan." });
+  const evidence = ({ runs = [releaseRun(repo.sha)], gate = passing, tag = "v0.2.0", previousTag = "v0.1.0", ...rest } = {}) =>
+    collectEvidence({
+      api: fakeApi([], { runs, ...rest }),
+      repository: REPOSITORY,
+      tag,
+      previousTag,
+      cwd: repo.work,
+      policy: { ...CLOSED, manual_releases_until: "0.1.0" },
+      gate,
+    });
+
+  test("compleet bewijs: geautoriseerde releasejob, versiebeleid en releasegate", async () => {
+    assert.deepEqual(await evidence(), []);
+    const dispatch = releaseRun(repo.sha, { event: "workflow_dispatch" }, { conclusion: "success" });
+    assert.deepEqual(await evidence({ runs: [dispatch] }), []);
+  });
+
+  test("handmatig aangemaakte tag (geen release-uitvoering): geweigerd", async () => {
+    const problems = await evidence({ runs: [] });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /geen geautoriseerde release-uitvoering/);
+  });
+
+  test("release-uitvoering met onjuiste herkomst telt niet", async () => {
+    for (const overrides of [
+      { path: ".github/workflows/ci.yml" },
+      { event: "pull_request" },
+      { event: "push" },
+      { head_branch: "feature" },
+      { head_repository: { full_name: "aanvaller/Primous" } },
+      { repository: { full_name: "aanvaller/Primous" } },
+    ]) {
+      assert.match((await evidence({ runs: [releaseRun(repo.sha, overrides)] }))[0], /geen geautoriseerde/, JSON.stringify(overrides));
+    }
+  });
+
+  test("afwijkende SHA: releasejob voor een andere commit is geen bewijs", async () => {
+    const other = git(repo.work, "rev-parse", "v0.1.0^{commit}");
+    assert.match((await evidence({ runs: [releaseRun(repo.sha, {}, { name: releaseJobName(other) })] }))[0], /geen geautoriseerde/);
+    assert.match((await evidence({ runs: [releaseRun(repo.sha, {}, { head_sha: other })] }))[0], /geen geautoriseerde/);
+  });
+
+  test("releasejob zonder uitgevoerde publicatiestap (overgeslagen of alleen dry-run): geweigerd", async () => {
+    const skipped = releaseRun(repo.sha, {}, { conclusion: "skipped" });
+    const dryRunOnly = releaseRun(repo.sha, {}, {
+      conclusion: "success",
+      steps: [
+        { name: "semantic-release (dry-run)", conclusion: "success" },
+        { name: PUBLISH_STEP, conclusion: "skipped" },
+      ],
+    });
+    for (const runs of [[skipped], [dryRunOnly]]) {
+      assert.match((await evidence({ runs }))[0], /geen geautoriseerde/);
+    }
+  });
+
+  test("onvolledige lijst workflow-runs: geweigerd", async () => {
+    assert.match((await evidence({ totalRuns: 150 }))[0], /onvolledige lijst/);
+  });
+
+  test("ontbrekende acceptatie op de getagde commit: geweigerd", async () => {
+    const failing = async () => ({ code: 3, output: "ONTBREEKT: check 'bats'\nBESLUIT: nu geen release." });
+    const problems = await evidence({ gate: failing });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /releasegate slaagt niet op v0\.2\.0[\s\S]*ONTBREEKT: check 'bats'/);
+  });
+
+  test("versie die niet uit het beleid volgt of zonder vorige tag: geweigerd", async () => {
+    git(repo.work, "tag", "v0.3.0", "main");
+    try {
+      const runs = [releaseRun(git(repo.work, "rev-parse", "main"))];
+      assert.match((await evidence({ runs, tag: "v0.3.0", previousTag: "v0.2.0" }))[0], /verwacht: 0\.2\.1/);
+    } finally {
+      git(repo.work, "tag", "-d", "v0.3.0");
+    }
+    assert.match((await evidence({ previousTag: null }))[0], /geen vorige release-tag/);
+    assert.match((await evidence({ tag: "v9.9.9" }))[0], /bestaat niet/);
+  });
+
+  test("releasegate (echt script, historische toets) op de getagde commit", async () => {
+    const check = (name, conclusion) => ({
+      id: 1,
+      name,
+      status: "completed",
+      conclusion,
+      app: { id: 15368 },
+      head_sha: repo.sha,
+      check_suite: { id: 11 },
+    });
+    const ciRun = {
+      id: 8000,
+      check_suite_id: 11,
+      path: ".github/workflows/ci.yml",
+      event: "push",
+      head_branch: "main",
+      head_sha: repo.sha,
+      repository: { full_name: REPOSITORY },
+      head_repository: { full_name: REPOSITORY },
+    };
+    const runGate = (checks) =>
+      gateRunner({
+        api: fakeApi([], { checks }),
+        cwd: repo.work,
+        repository: REPOSITORY,
+        script: path.join(ROOT, "scripts", "check_release_gate.py"),
+      })({ sha: repo.sha, tag: "v0.2.0", previousTag: "v0.1.0", runs: { total_count: 1, workflow_runs: [ciRun] } });
+    const good = await runGate([check("bats", "success")]);
+    assert.equal(good.code, 0, good.output);
+    assert.match(good.output, /historische toets/);
+    assert.equal((await runGate([check("bats", "failure")])).code, 1);
+    assert.equal((await runGate([])).code, 3);
+    const noConfig = await gateRunner({ api: fakeApi([]), cwd: repo.work, repository: REPOSITORY })({
+      sha: git(repo.work, "rev-parse", "v0.1.0^{commit}"),
+      tag: "v0.1.0",
+      previousTag: "v0.1.0",
+      runs: { total_count: 0, workflow_runs: [] },
+    });
+    assert.equal(noConfig.code, 1);
+    assert.match(noConfig.output, /geen \.github\/release-gate\.json/);
   });
 });

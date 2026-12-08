@@ -447,6 +447,42 @@ EOF
     grep -q '"cis (fix)"' "$ROOT/.github/release-gate.json"
 }
 
+@test "gate historisch: getagde commit zonder kopcontrole, met dezelfde eisen" {
+    write_gate_config
+    write_checks bats:completed:success:1 docs:completed:success:2
+    printf 'README.md\n' >"$WORK/changed.txt"
+    printf '[]\n' >"$WORK/statuses.json"
+    local args=(decide --historical --config "$WORK/gate.json" --repository "$REPO" --sha "$SHA"
+        --check-runs "$WORK/checks.json" --workflow-runs "$WORK/runs.json"
+        --statuses "$WORK/statuses.json" --changed-files "$WORK/changed.txt")
+    run "${GATE[@]}" "${args[@]}"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"historische toets"* ]]
+    write_checks bats:completed:success:1
+    run "${GATE[@]}" "${args[@]}"
+    [ "$status" -eq 3 ]
+    printf 'bootstrap.sh\n' >"$WORK/changed.txt"
+    write_checks bats:completed:success:1 docs:completed:success:2
+    run "${GATE[@]}" "${args[@]}"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"ONTBREEKT: check 'cis (fix)'"* ]]
+}
+
+@test "gate historisch: zonder --historical blijft --main-sha verplicht; samen ongeldig" {
+    write_gate_config
+    write_checks bats:completed:success:1 docs:completed:success:2
+    printf 'README.md\n' >"$WORK/changed.txt"
+    printf '[]\n' >"$WORK/statuses.json"
+    local args=(--config "$WORK/gate.json" --repository "$REPO" --sha "$SHA"
+        --check-runs "$WORK/checks.json" --workflow-runs "$WORK/runs.json"
+        --statuses "$WORK/statuses.json" --changed-files "$WORK/changed.txt")
+    run "${GATE[@]}" decide "${args[@]}"
+    [ "$status" -eq 1 ]
+    run "${GATE[@]}" decide --historical --main-sha "$SHA" "${args[@]}"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"sluiten elkaar uit"* ]]
+}
+
 # --- vorige release-tag (één releasegrens met semantic-release) ----------------
 
 @test "last-tag: hoogste vX.Y.Z volgens SemVer, niet alfabetisch" {
@@ -487,6 +523,16 @@ EOF
     grep -qF 'check_release_gate.py last-tag' "$ROOT/.github/workflows/release.yml"
     grep -qF 'PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}' "$ROOT/.github/workflows/release.yml"
     grep -qF 'PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}' "$ROOT/.github/workflows/release.yml"
+}
+
+# shellcheck disable=SC2016 # letterlijke workflowtekst met ${{ }}
+@test "release-workflow: jobnaam en publicatiestap zijn het herkomstbewijs voor herstel" {
+    local wf="$ROOT/.github/workflows/release.yml"
+    grep -qF 'name: release (${{ needs.gate.outputs.sha }})' "$wf"
+    [ "$(grep -cF -- '- name: semantic-release (publiceren)' "$wf")" -eq 1 ]
+    [ "$(grep -c 'npx --no-install semantic-release$' "$wf")" -eq 1 ]
+    grep -qF 'export const PUBLISH_STEP = "semantic-release (publiceren)";' "$ROOT/release/recover.mjs"
+    grep -qF 'export const releaseJobName = (sha) => `release (${sha})`;' "$ROOT/release/recover.mjs"
 }
 
 @test "integratie-CIS: alleen op main en via de beschermde environment" {

@@ -201,6 +201,22 @@ het archief, dan ziet semantic-release de tag bij een volgende run als bestaande
 release. Daarom draait de job `release` eerst
 [`release/recover.mjs`](release/recover.mjs) voor de vorige release-tag:
 
+- handmatige releases van vóór de automatisering (tot en met `manual_releases_until` in
+  [`release/policy.json`](release/policy.json), nu `0.1.0`) zijn nooit onvolledig: tag
+  en release blijven ongewijzigd en worden overgeslagen;
+- een onvolledige release wordt alleen hersteld met bewijs; ontbreekt of klopt iets
+  niet, dan stopt het herstel zonder iets te wijzigen (fail closed), ook in een dry-run:
+  1. de versie volgt volgens het [versiebeleid](#versie-impact) uit de commits sinds de
+     vorige tag;
+  2. een uitvoering van de workflow Release op `main` in deze repository heeft voor
+     precies de getagde commit de publicatiestap uitgevoerd (job `release (SHA)`, stap
+     `semantic-release (publiceren)`). Die job draait alleen na goedkeuring door de
+     releasegate; een handmatig aangemaakte tag heeft dit bewijs niet;
+  3. de releasegate slaagt opnieuw op de getagde commit, met de gateconfiguratie uit die
+     commit en de wijzigingen sinds de vorige tag (historische toets, zonder kopcontrole);
+- een asset met een verwachte naam die niet volledig is geüpload (status anders dan
+  `uploaded`) of dubbel voorkomt, stopt het herstel; er wordt niets automatisch
+  verwijderd of overschreven;
 - ontbreekt de release, dan wordt hij als concept aangemaakt met release notes, worden
   de assets geüpload en wordt hij gepubliceerd; een concept of ontbrekende assets worden
   aangevuld;
@@ -210,9 +226,15 @@ release. Daarom draait de job `release` eerst
 - de tag wordt nooit aangemaakt, verplaatst of verwijderd; een complete release wordt
   niet aangeraakt, dus het herstel is herhaalbaar.
 
-Handmatig herstarten: *Actions → Release → Run workflow* op `main` met dry-run uit (zie
-hieronder). Stopt het herstel met een afwijkende asset, onderzoek dan handmatig; wijzig
-of verwijder beschermde tags niet.
+Handmatig herstarten: *Actions → Release → Run workflow* op `main`, eerst als dry-run en
+daarna met dry-run uit (zie hieronder). Stopt het herstel:
+
+- **onvolledige of dubbele asset**: verwijder als maintainer alleen de genoemde asset(s)
+  (de melding geeft naam, id en status) via de release-pagina en start de workflow
+  opnieuw; laat volledig geüploade assets en de tag staan;
+- **afwijkende asset of onvoldoende bewijs**: onderzoek handmatig hoe de tag of asset is
+  ontstaan; het herstel is dan bewust geblokkeerd, ook voor volgende releases. Wijzig of
+  verwijder beschermde tags niet zelf; leg de situatie voor aan de maintainer.
 
 ### Dry-run
 

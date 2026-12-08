@@ -15,7 +15,11 @@ name: Release
 # - Tags die met GITHUB_TOKEN worden gemaakt starten geen nieuwe workflows; het
 #   archief wordt daarom in dezelfde job gebouwd en geüpload.
 # - Is een vorige release half gelukt (tag wel, release of archief niet), dan maakt
-#   release/recover.mjs die eerst compleet, zonder de tag aan te raken.
+#   release/recover.mjs die eerst compleet, zonder de tag aan te raken, en alleen
+#   met bewijs (fail closed): de tag moet door deze job zijn gemaakt (jobnaam
+#   "release (SHA)" met stap "semantic-release (publiceren)"; niet hernoemen
+#   zonder release/recover.mjs aan te passen), de versie moet uit het beleid
+#   volgen en de releasegate moet op de getagde commit slagen.
 # - Restrisico: tussen de laatste kopcontrole (einde van prepare in
 #   release/plugin.mjs) en de tagpush blijven enkele seconden waarin main kan
 #   veranderen. De tag staat dan nog steeds op de door de gate goedgekeurde commit.
@@ -121,13 +125,18 @@ jobs:
           esac
 
   release:
-    name: release
+    # De SHA in de naam is bewijs voor release/recover.mjs (herkomst van de tag).
+    name: release (${{ needs.gate.outputs.sha }})
     needs: gate
     if: needs.gate.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
+      # Alleen lezen, voor het bewijs bij herstel van een onvolledige release.
+      actions: read
+      checks: read
+      statuses: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,13 +176,19 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           node release/recover.mjs "${args[@]}"
 
-      - name: semantic-release
+      - name: semantic-release (dry-run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}
           PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-        run: |
-          args=()
-          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          npx --no-install semantic-release "${args[@]}"
+        run: npx --no-install semantic-release --dry-run
+
+      # Alleen deze stap maakt tags; de naam is bewijs voor release/recover.mjs.
+      - name: semantic-release (publiceren)
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}
+          PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}
+        run: npx --no-install semantic-release

@@ -74,7 +74,12 @@ archief), de releasegate inclusief herkomstcontrole en de keuze van de vorige re
 `release/plugin.test.mjs` test ook de koppeling met de gate (andere vorige release of
 andere commit dan goedgekeurd: geweigerd), de late controle wanneer `main` tussentijds
 verandert, en het herstel van een onvolledige release: geen release, mislukte upload
-na tagcreatie, concept, ontbrekende controlesom, afwijkende asset, dry-run.
+na tagcreatie, concept, ontbrekende controlesom, afwijkende asset, achtergebleven
+onvolledige of dubbele asset, dry-run, de migratie vanaf de handmatige release `v0.1.0`
+(nooit herstellen) en het bewijs voor herstel: handmatig aangemaakte tag, release-run
+met onjuiste herkomst, afwijkende SHA, overgeslagen publicatiestap, versie die niet uit
+het beleid volgt en ontbrekende acceptatie op de getagde commit (echte releasegate,
+historische toets) worden allemaal geweigerd.
 
 ### Releasegate
 
@@ -97,6 +102,9 @@ Vóór iedere release past de workflow *Release* de gate toe
 - wijzigt de release `bootstrap.sh` of `files/`, dan is ook een geslaagde
   `cis (fix)` vereist: de handmatige CIS-integratietest hieronder in modus `fix` op die
   commit.
+- met `--historical` toetst de gate een al getagde commit met dezelfde eisen maar zonder
+  kopcontrole; dat gebruikt het [herstel van een onvolledige
+  release](../CONTRIBUTING.md#herstel-van-een-onvolledige-release).
 
 Een mislukte controle weigert de release (de job faalt); een ontbrekende of nog lopende
 controle of een verouderde commit geeft geen release (melding in de samenvatting). De

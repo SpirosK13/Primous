@@ -13,6 +13,8 @@ Gebruik (vanuit de root van de repository, altijd met python3 -I):
         --sha SHA --main-sha SHA \\
         --check-runs CHECK_RUNS.json --workflow-runs WORKFLOW_RUNS.json \\
         --statuses STATUSES.json --changed-files LIJST
+    python3 -I scripts/check_release_gate.py decide --historical \
+        --config CONFIG.json --repository EIGENAAR/REPO --sha SHA ... (zonder --main-sha)
 
 last-tag
     Kiest de vorige release-tag uit de tags die in de commit zijn opgenomen
@@ -34,6 +36,10 @@ decide
     - Voorwaardelijke eisen gelden als een gewijzigd bestand sinds de vorige
       release-tag onder een van de opgegeven paden valt (bijv. hardeningwijzigingen
       vereisen een echte CIS-integratietest).
+    - Met --historical wordt een al getagde commit getoetst (herstel van een
+      onvolledige release, release/recover.mjs): dezelfde eisen, maar zonder de
+      kopcontrole, omdat main na de tag verder kan zijn gegaan. De aanroeper levert
+      de configuratie uit de getagde commit en de wijzigingen sinds de vorige tag.
 
 Exitcodes:
     0  release toegestaan
@@ -204,16 +210,18 @@ class Evidence:
         return "ok", notes + [f"OK: status '{context}' geslaagd ({creator})"]
 
 
-def decide(config, repository, sha, main_sha, evidence_inputs, changed):
-    if not SHA_RE.match(sha) or not SHA_RE.match(main_sha):
+def decide(config, repository, sha, main_sha, evidence_inputs, changed, historical=False):
+    if not SHA_RE.match(sha) or (not historical and not SHA_RE.match(main_sha or "")):
         raise ValueError("ongeldige SHA")
-    if sha != main_sha:
+    if historical and main_sha is not None:
+        raise ValueError("--historical en --main-sha sluiten elkaar uit")
+    if not historical and sha != main_sha:
         return WAIT, [f"commit {sha} is niet de actuele kop van main ({main_sha}); geen release vanaf een verouderde commit."]
 
     evidence = Evidence(repository, sha, *evidence_inputs)
     checks = list(config["checks"])
     statuses = list(config.get("statuses", []))
-    messages = []
+    messages = [f"historische toets van {sha}: kopcontrole niet van toepassing"] if historical else []
     for cond in config.get("conditional", []):
         hits = [f for f in changed if any(path_matches(f, p) for p in cond["paths"])]
         if hits:
@@ -241,7 +249,8 @@ def cmd_decide(args):
         inputs = (load_json(args.check_runs), load_json(args.workflow_runs), load_json(args.statuses))
         with open(args.changed_files, encoding="utf-8") as handle:
             changed = [line.strip() for line in handle if line.strip()]
-        outcome, messages = decide(config, args.repository, args.sha, args.main_sha, inputs, changed)
+        outcome, messages = decide(config, args.repository, args.sha, args.main_sha, inputs, changed,
+                                   historical=args.historical)
     except (OSError, ValueError, AttributeError, TypeError) as error:
         print(f"FOUT: {error}")
         print("BESLUIT: release geweigerd.")
@@ -261,9 +270,12 @@ def main(argv):
     last = sub.add_parser("last-tag", help="vorige release-tag kiezen")
     last.add_argument("--tags", required=True, help="bestand met tags (git tag --merged SHA), één per regel")
     dec = sub.add_parser("decide", help="releasegate toepassen")
-    for option in ("--config", "--repository", "--sha", "--main-sha", "--check-runs",
+    for option in ("--config", "--repository", "--sha", "--check-runs",
                    "--workflow-runs", "--statuses", "--changed-files"):
         dec.add_argument(option, required=True)
+    dec.add_argument("--main-sha", help="actuele kop van main (verplicht, behalve met --historical)")
+    dec.add_argument("--historical", action="store_true",
+                     help="getagde commit toetsen zonder kopcontrole (herstel van een release)")
     args = parser.parse_args(argv)
     if args.command == "last-tag":
         return cmd_last_tag(args.tags)
