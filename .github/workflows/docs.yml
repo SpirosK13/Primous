@@ -31,16 +31,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Markdownlint
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install markdownlint-cli2
+      - name: Node-tooling installeren (lockfile)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Markdownlint (incl. MD051 ankers en MD052 referenties)
+        run: npx --no-install markdownlint-cli2
 
       - name: Verplichte documenten
         run: python3 -I scripts/check_docs.py required
 
-      - name: Interne links
-        run: python3 -I scripts/check_docs.py links
+      - name: Interne links en ankers (remark-validate-links)
+        run: npx --no-install remark --frail --quiet --no-stdout --no-color .
 
       - name: Documentatie-impact van de PR
         if: github.event_name == 'pull_request'

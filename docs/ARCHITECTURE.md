@@ -40,7 +40,16 @@ in de huidige versie **niet** aanwezig.
 ### Testhaken
 
 Variabelen die met `PRIMOUS_TEST_` beginnen, maken unittests mogelijk zonder echte
-systeemcommando's. `sudo` wist ze; bij normaal gebruik hebben ze geen effect.
+systeemcommando's (bijv. een ander `os-release`-bestand of andere doelmappen).
+
+**Bekende beperking:** `bootstrap.sh` zelf schermt deze testhaken niet af. Bij een
+standaard sudo-configuratie (`env_reset`) worden ze bij de rechtenverhoging gewist, maar
+dat is niet gegarandeerd: ze blijven werken bij directe uitvoering als root, bij een
+afwijkende sudo-configuratie (bijv. `env_keep`, `SETENV` of `sudo -E`) en wanneer het
+script als root wordt gestart met deze variabelen al gezet. Voer `bootstrap.sh` daarom
+nooit uit met `PRIMOUS_TEST_`-variabelen in de omgeving. De technische isolatie van
+testhaken van normale rootuitvoering is onderdeel van issue
+[#7](https://github.com/SpirosK13/Primous/issues/7).
 
 ## Doelarchitectuur
 

@@ -8,7 +8,9 @@ bij een squash merge wordt de titel het commitbericht. -->
 
 <!-- Verplicht. Vink precies één optie aan en vul de toelichting in.
 De CI-check "docs" controleert dit, ook nadat je deze beschrijving wijzigt.
-Kies "Documentatie bijgewerkt" alleen als de PR een *.md-bestand of iets onder docs/ wijzigt. -->
+Kies "Documentatie bijgewerkt" als de PR inhoudelijke documentatie wijzigt (*.md buiten
+.github/ en behalve CHANGELOG.md, of iets onder docs/); anders "Geen documentatiewijziging
+noodzakelijk". Een tegenstrijdige keuze laat de check falen. -->
 
 - [ ] Documentatie bijgewerkt
 - [ ] Geen documentatiewijziging noodzakelijk

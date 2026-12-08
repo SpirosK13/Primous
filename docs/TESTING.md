@@ -22,19 +22,28 @@ De workflow [`docs.yml`](../.github/workflows/docs.yml) (check `docs`) draait bi
 PR naar `main`, ook na het wijzigen van de PR-beschrijving, en bij pushes naar `main`:
 
 1. **Markdownlint** op alle Markdown-bestanden, met de configuratie in
-   `.markdownlint-cli2.jsonc` (versie vastgelegd in `package-lock.json`).
+   `.markdownlint-cli2.jsonc`. Dit omvat ook ankers binnen hetzelfde bestand (MD051) en
+   ontbrekende referentiedefinities (MD052).
 2. **Verplichte documenten**: `scripts/check_docs.py required`.
-3. **Interne links**: `scripts/check_docs.py links` controleert relatieve links en
-   ankers; externe links worden niet gecontroleerd.
-4. **Documentatie-impact** (alleen bij PR's): `scripts/check_docs.py impact` controleert
-   dat precies één keuze is aangevinkt, dat een toelichting is ingevuld en dat bij
-   "Documentatie bijgewerkt" de PR echt een documentatiebestand (`*.md` of `docs/`)
-   wijzigt.
+3. **Interne links en ankers** met een echte Markdown-parser:
+   [remark-validate-links](https://github.com/remarkjs/remark-validate-links)
+   (configuratie in `.remarkrc.json`). Dit controleert relatieve bestandslinks, ook in de
+   vorm `[tekst](<pad met spaties.md>)`, referentielinks en ankers in andere bestanden.
+   Externe links worden niet gecontroleerd.
+4. **Documentatie-impact** (alleen bij PR's): `scripts/check_docs.py impact`, met de
+   regels uit [CONTRIBUTING.md](../CONTRIBUTING.md#documentatieafspraken): precies één
+   sectie, iedere keuze precies één keer, precies één aangevinkte keuze en precies één
+   ingevulde toelichting; HTML-commentaar en codeblokken tellen niet mee. De keuze wordt
+   vergeleken met de gewijzigde bestanden; tegenstrijdigheden laten de check falen.
+
+De versies van markdownlint-cli2, remark-cli en remark-validate-links liggen vast in
+`package-lock.json` (`npm ci`); Dependabot houdt ze bij.
 
 De PR-beschrijving wordt als onbetrouwbare data behandeld: de workflow heeft alleen
 leesrechten, geen secrets, en geeft de tekst via een bestand door aan het script.
 
-De controles zelf hebben positieve en negatieve unittests in `tests/check_docs.bats`.
+De controles zelf hebben positieve en negatieve unittests in `tests/check_docs.bats`
+(draaien in de check `bats`, na `npm ci`).
 
 ### Handmatige CIS-integratietest
 

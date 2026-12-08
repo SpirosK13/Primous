@@ -41,9 +41,10 @@ en (voor de documentatiecontroles) Node.js 20 of nieuwer en Python 3.
 | ShellCheck | `shellcheck bootstrap.sh tests/mocks/* tests/*.bash tests/*.bats` |
 | Opmaak (shfmt) | `shfmt -d bootstrap.sh tests/mocks/* tests/*.bash` |
 | Unittests | `bats tests/` |
-| Markdownlint | `npm ci && npx markdownlint-cli2` |
+| Node-tooling (eenmalig) | `npm ci` |
+| Markdownlint | `npx markdownlint-cli2` |
 | Verplichte documenten | `python3 -I scripts/check_docs.py required` |
-| Interne links | `python3 -I scripts/check_docs.py links` |
+| Interne links en ankers | `npx remark --frail --quiet --no-stdout .` |
 
 Zie [docs/TESTING.md](docs/TESTING.md) voor de volledige teststrategie.
 
@@ -72,12 +73,23 @@ als de wijziging bijgewerkt en wordt automatisch gecontroleerd.
 
 - **Documentatie-impact in elke PR.** De PR-template bevat de sectie
   *Documentatie-impact* met precies één keuze:
-  - `Documentatie bijgewerkt`: de PR wijzigt ten minste één `*.md`-bestand of een
-    bestand onder `docs/`;
-  - `Geen documentatiewijziging noodzakelijk`: met een korte motivering.
+  - `Documentatie bijgewerkt`: de PR wijzigt inhoudelijke documentatie, dat wil zeggen
+    een `*.md`-bestand buiten `.github/` (behalve `CHANGELOG.md`) of een bestand onder
+    `docs/`;
+  - `Geen documentatiewijziging noodzakelijk`: de PR wijzigt geen inhoudelijke
+    documentatie, met een korte motivering.
 
-  Vul in beide gevallen `Toelichting:` in. De CI-check `docs` controleert dit, ook als
-  je de PR-beschrijving later wijzigt.
+  `CHANGELOG.md` en de templates onder `.github/` zijn ondersteunende bestanden: alleen
+  die wijzigen telt niet als documentatie-update, maar is wel toegestaan bij
+  "Geen documentatiewijziging noodzakelijk". Vul in beide gevallen precies één keer
+  `Toelichting:` in. De sectie, iedere keuze en de toelichting komen precies één keer
+  voor; HTML-commentaar en codeblokken tellen niet mee. De CI-check `docs` controleert
+  dit, ook als je de PR-beschrijving later wijzigt, en faalt bij een tegenstrijdige keuze.
+- **Automatisch aangemaakte PR's** (bijv. Dependabot) hebben geen
+  documentatie-impactsectie, waardoor de check `docs` faalt. Er is bewust geen
+  uitzondering: de maintainer beoordeelt de PR, voegt via *Edit* de sectie uit de
+  PR-template toe aan de beschrijving en vult die in (meestal
+  "Geen documentatiewijziging noodzakelijk"). De check draait daarna automatisch opnieuw.
 - **Inhoudelijke juistheid** wordt in de review beoordeeld; CI controleert alleen
   aanwezigheid, opmaak, links en de impactverklaring.
 
