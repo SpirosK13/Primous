@@ -8,3 +8,6 @@
 # Ubuntu Pro-tokens
 *.pro-token
 .pro-token
+
+# Node.js-ontwikkeltooling
+node_modules/

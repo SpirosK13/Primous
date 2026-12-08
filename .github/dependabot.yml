@@ -7,3 +7,12 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+
+  # Ontwikkeltooling (markdownlint, later semantic-release in #4).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope

@@ -1,0 +1,58 @@
+name: Documentatie
+
+# Docs as Code (issue #3). Draait bij iedere PR naar main, ook wanneer de
+# PR-beschrijving wordt gewijzigd, en bij pushes naar main. Bewust zonder
+# path-filter, zodat de verplichte check "docs" nooit ontbreekt.
+# De PR-beschrijving is onbetrouwbare data: alleen leesrechten, geen secrets,
+# en de tekst gaat via een omgevingsvariabele naar een bestand.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Markdownlint
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install markdownlint-cli2
+
+      - name: Verplichte documenten
+        run: python3 -I scripts/check_docs.py required
+
+      - name: Interne links
+        run: python3 -I scripts/check_docs.py links
+
+      - name: Documentatie-impact van de PR
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changed-files.txt"
+          echo "Gewijzigde bestanden:"
+          cat "$RUNNER_TEMP/changed-files.txt"
+          python3 -I scripts/check_docs.py impact \
+            --body-file "$RUNNER_TEMP/pr-body.md" \
+            --changed-files "$RUNNER_TEMP/changed-files.txt"

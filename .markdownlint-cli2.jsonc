@@ -1,0 +1,17 @@
+// Configuratie voor markdownlint-cli2 (documentatiecontrole, zie CONTRIBUTING.md).
+{
+  "config": {
+    "default": true,
+    // Nederlandse lopende tekst en brede tabellen: geen harde regellengte.
+    "MD013": false,
+    // Keep a Changelog herhaalt koppen zoals "### Added" per versie.
+    "MD024": { "siblings_only": true },
+    // Templates (PR, issues) beginnen bewust niet met een kop van niveau 1.
+    "MD041": false,
+    // Uitklapbare secties zijn toegestaan.
+    "MD033": { "allowed_elements": ["details", "summary", "br"] }
+  },
+  "globs": ["**/*.md"],
+  "ignores": ["node_modules/**"],
+  "gitignore": true
+}

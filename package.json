@@ -1,0 +1,12 @@
+{
+  "name": "primous-tooling",
+  "private": true,
+  "description": "Ontwikkeltooling voor Primous (documentatiecontroles). Geen runtime-afhankelijkheid van bootstrap.sh.",
+  "license": "MIT",
+  "scripts": {
+    "lint:md": "markdownlint-cli2"
+  },
+  "devDependencies": {
+    "markdownlint-cli2": "0.24.2"
+  }
+}
