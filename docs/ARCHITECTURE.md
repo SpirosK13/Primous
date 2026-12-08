@@ -301,6 +301,95 @@ De volledige tekst van de besluiten staat in Epic #6.
 | Versiebeheer en releases | [#4](https://github.com/SpirosK13/Primous/issues/4) |
 | Rulesets en Actions-beleid | [#5](https://github.com/SpirosK13/Primous/issues/5) |
 
+### Module `password`: gebruikerswachtwoord (#19)
+
+> **Voorbereid, niet beschikbaar op `main`.** `modules/password.sh` staat op de
+> voorbereidende branch `feat/issue-19-password` en is nog niet in `bootstrap.sh`
+> opgenomen. Requirements: issue [#19](https://github.com/SpirosK13/Primous/issues/19).
+> Interfaces: [INTERFACES.md](INTERFACES.md#gebruikerswachtwoord-eigenaar-19).
+
+Werking (runtimestap 15, na CIS-hardening en de definitieve netwerkconfiguratie):
+
+1. **Gebruiker.** Alleen `PRIMOUS_ORIG_USER`/`PRIMOUS_ORIG_UID` uit de runtimecontext
+   (#7). De module weigert root, een UID buiten `UID_MIN`–`UID_MAX` uit
+   `/etc/login.defs`, een account zonder loginshell, een gebruiker die niet precies één
+   keer lokaal in `/etc/passwd` staat (of een UID die gedeeld wordt), een naam die niet bij
+   de UID hoort en een ontbrekende of dubbele regel in `/etc/shadow`.
+2. **Status** uit `/etc/shadow` (niet uit de gelokaliseerde uitvoer van `chage`):
+   `valid`, `expired` (veld 3 = 0, of ouder dan het maximum), `inactive` (ook de
+   inactiviteitsperiode voorbij), `empty`, `locked` (`!`), `disabled` (`*`) of
+   `account_expired` (veld 8). De hash wordt nooit gelogd of gerapporteerd.
+3. **Trigger.** Alleen bij een expliciet verzoek of bij `expired`/`inactive`. Een geldig
+   wachtwoord blijft behouden; er is geen rotatie bij een eerste of herhaalde run.
+4. **PAM-beleid.** Vóór het inlezen van het wachtwoord controleert de module dat de
+   password-stack van `/etc/pam.d/chpasswd` (inclusief `@include`) `pam_pwquality` en
+   `pam_pwhistory` als `requisite` of `required` bevat, dat `enforce_for_root` voor beide
+   actief is (moduleargument, `pwquality.conf(.d)` of `pwhistory.conf`) en dat
+   `enforcing` niet `0` is. Zo niet, dan stopt de module zonder wijziging.
+5. **Invoer.** Interactief verborgen met bevestiging via `/dev/tty` (maximaal drie
+   pogingen), of in automatische modus uit het beveiligde wachtwoordbestand. Met `--yes`
+   wordt nooit interactief gevraagd. Is een wijziging verplicht en is er geen veilige
+   invoer, dan stopt de module (kritiek).
+6. **Wijziging** via `chpasswd` zonder opties, dus via PAM-service `chpasswd`
+   (`chpasswd -e/-c/-m` en `usermod -p` omzeilen PAM en worden niet gebruikt). Het
+   wachtwoord gaat als `gebruiker:wachtwoord` uitsluitend via een pipe naar stdin; het
+   proces krijgt een minimale omgeving (`env -i`, alleen `PATH` en `LC_ALL=C`). Een
+   PAM-melding wordt opgeschoond (wachtwoord gemaskeerd, geen stuurtekens, begrensd)
+   voordat ze wordt gelogd. Na succes moet `/etc/shadow` aantoonbaar zijn bijgewerkt
+   (nieuwe hash, veld 3 = vandaag); anders is het een fout. Er wordt nooit automatisch
+   teruggedraaid.
+7. **Rapport.** Alleen status via `report.py check`: `user`, `status`,
+   `pam_enforce_for_root`, `change` (alleen bij een verzoek of wijziging) en `aging`.
+
+`passwd --stdin` bestaat pas vanaf shadow 4.17 (Ubuntu 26.04) en wordt niet gebruikt.
+Bronnen en onderbouwing: het vooronderzoek bij #19 (pam_pwquality, pam_pwhistory,
+shadow-utils).
+
+**Integratie in de orchestrator (open, eigenaar #7):**
+
+- In `CHAIN` van `bootstrap.sh` de regel `password gepland #19 full` wijzigen in
+  `password module #19 full` (positie: na `firewall`, vóór `luks`). De bestaande test
+  *modulecontract: iedere module staat in de keten en omgekeerd* in
+  `tests/bootstrap.bats` eist dat zodra `modules/password.sh` bestaat; deze branch wijzigt
+  `bootstrap.sh` niet (eigendom #7), dus die test faalt tot deze regel is aangepast.
+- Opties `--change-password` (zet `PRIMOUS_PASSWORD_CHANGE=1`) en
+  `--password-file FILE` (zet `PRIMOUS_PASSWORD_FILE`, alleen het pad) toevoegen aan het
+  argumentenparsen en `--help`; beide als `readonly` exporteren vóór de eerste module.
+  Zonder deze opties kan de module alleen een verlopen wachtwoord afhandelen.
+- `lib/log.sh` en `lib/py/report.py` (#11): zolang die ontbreken, logt de module via
+  `say`/`warn`/`error` uit `lib/core.sh` en worden controles alleen gelogd; de uitkomst
+  (exitcode) van `validate` verandert daardoor niet. Systeempaden lopen via `core_path`.
+
+**Beslispunten (M):**
+
+- **(M-PW1)** Ontbreekt `enforce_for_root` na de CIS-hardening, dan stopt de module
+  (gekozen: fail closed). Een wijziging als root zonder `enforce_for_root` zou het beleid
+  stil omzeilen, wat achteraf niet aantoonbaar is; stoppen is veilig en omkeerbaar.
+  Alternatief: een gedocumenteerde Primous-aanvulling op de door USG beheerde
+  PAM-configuratie als bewuste CIS-afwijking; dat besluit ligt bij de maintainer.
+- **(M-PW2)** Er wordt geen back-up van `/etc/shadow` geregistreerd (`backup_register`),
+  in afwijking van het modulecontract: zo'n back-up zou de oude hash opslaan en een
+  automatisch herstel zou een verlopen of gecompromitteerd wachtwoord terugzetten.
+  `chpasswd` schrijft `/etc/shadow` zelf atomair.
+- **(M-PW3)** USG-wachtwoordveroudering: CIS zet op bestaande accounts een maximum van
+  365 dagen en inactiviteit na 45 dagen. De preflight waarschuwt als het wachtwoord daardoor
+  direct verloopt of wachtwoordlogin geblokkeerd raakt, maar beslist niets; zonder veilige
+  invoer stopt de module na de hardening (kritiek). Open: al in de preflight stoppen, en
+  welke herstelinstructie de gebruiker krijgt.
+- **(M-PW4)** Het wachtwoordbestand is van de gebruiker en wordt niet verwijderd
+  (overschrijven is op SSD/journaling niet betrouwbaar). De module maakt zelf geen
+  tijdelijke secretbestanden.
+- **(M-PW5)** Vergrendelde (`!`), uitgeschakelde (`*`) en verlopen accounts (veld 8) worden
+  niet gewijzigd (accountbeheer). Een leeg wachtwoord wordt alleen op verzoek vervangen.
+- **(M-PW6)** Directe rootuitvoering zonder oorspronkelijke gebruiker: op verzoek weigeren,
+  zonder verzoek overslaan met een waarschuwing. Een expliciete `--user`-optie is niet
+  voorzien.
+- **(M-PW7)** Toegestane invoer: niet leeg, maximaal 512 bytes, geen stuurtekens, geldige
+  UTF-8. `pwscore` als voorcontrole wordt niet gebruikt; PAM is de enige gezaghebbende
+  controle.
+- **(M-PW8)** `mod_password_requires` noemt `cis` (het PAM-beleid komt uit de hardening);
+  de volgorde na de netwerkconfiguratie legt de orchestrator vast.
+
 ### Buiten scope
 
 Het toekomstige platform zelf, serverprofielen, andere distributies, een algemeen

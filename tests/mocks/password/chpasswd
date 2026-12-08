@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Testdouble (alleen voor tests/password.bats): nep-chpasswd.
+#
+# Wordt door modules/password.sh met `env -i` gestart, dus zonder MOCK_*-variabelen. De
+# testtoestand staat daarom naast de bin-map waaruit deze mock is gestart:
+#   ../calls.log   aanroepen (alleen argv, nooit stdin)
+#   ../state/      gedrag (rc, stderr, policy, noupdate, echo_input) en vastgelegde
+#                  omgeving, stdin en de commandoregels van dit proces en de ouder
+#   ../root/etc/shadow  wordt bij succes bijgewerkt zoals chpasswd dat zou doen
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+state="$here/state"
+shadow="$here/root/etc/shadow"
+
+{
+    printf 'chpasswd'
+    for arg in "$@"; do
+        printf ' %s' "$arg"
+    done
+    printf '\n'
+} >>"$here/calls.log"
+env >"$state/chpasswd.env"
+tr '\0' ' ' <"/proc/$PPID/cmdline" >"$state/chpasswd.parent_cmdline"
+tr '\0' ' ' <"/proc/$$/cmdline" >"$state/chpasswd.self_cmdline"
+
+input="$(cat)"
+printf '%s' "$input" >"$state/chpasswd.stdin"
+user="${input%%:*}"
+password="${input#*:}"
+
+if [[ -f "$state/chpasswd.stderr" ]]; then
+    cat "$state/chpasswd.stderr" >&2
+fi
+if [[ -f "$state/chpasswd.echo_input" ]]; then
+    # Foutinjectie: een (hypothetische) PAM-melding die de invoer herhaalt.
+    printf 'BAD PASSWORD: %s\n' "$password" >&2
+fi
+if [[ -f "$state/chpasswd.policy" && ${#password} -lt 14 ]]; then
+    # Nabootsing van pam_pwquality met enforce_for_root (minlen 14).
+    printf 'BAD PASSWORD: The password is shorter than 14 characters\n' >&2
+    printf 'chpasswd: (user %s) pam_chauthtok() failed, error:\nAuthentication token manipulation error\n' "$user" >&2
+    printf 'chpasswd: (line 1, user %s) password not changed\n' "$user" >&2
+    exit 1
+fi
+if [[ -f "$state/chpasswd.rc" ]]; then
+    exit "$(cat "$state/chpasswd.rc")"
+fi
+if [[ -f "$state/chpasswd.noupdate" ]]; then
+    exit 0
+fi
+
+today="$(cat "$state/today")"
+updated="$(awk -F: -v OFS=: -v u="$user" -v d="$today" \
+    '$1 == u { $2 = "$y$j9T$testdouble$hash"; $3 = d } { print }' "$shadow")"
+printf '%s\n' "$updated" >"$shadow"
