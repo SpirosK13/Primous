@@ -12,7 +12,7 @@ uitbreidingen. Lokale commando's staan in
 | --- | --- | --- |
 | Statisch | `shellcheck`, `shfmt` | ShellCheck en opmaak volgens `.editorconfig` voor scripts, tests en mocks |
 | Unittests | `bats` | `tests/*.bats`; nep-commando's uit `tests/mocks/` en alle systeempaden in een testmap (`PRIMOUS_TEST_ROOT`), er wordt nooit echt apt, dpkg, pro, usg, nft of sudo aangeroepen |
-| Integratie | `integration` | Op een Ubuntu 24.04-runner van GitHub Actions: firewallregels laden in een aparte netwerk-namespace en toetsen met `tests/check-nft-cis.sh`, `--help`/`--version`/`--list-modules` zonder root, `--module preflight`, tweemaal `--module packages --yes` (volledige apt-route), en een negatieve test zonder terminal en zonder Pro (exitcode 3) |
+| Integratie | `integration` | Op een Ubuntu 24.04-runner van GitHub Actions: firewallregels laden in een aparte netwerk-namespace en toetsen met `tests/check-nft-cis.sh`, `--help`/`--version`/`--list-modules` zonder root, `--module preflight`, de alleen-lezende inventaris van diensten, poorten en schijfruimte van de eindvalidatie (`validation.py inventory`, #23), tweemaal `--module packages --yes` (volledige apt-route), en een negatieve test zonder terminal en zonder Pro (exitcode 3) |
 | PR-titel | `commitlint` | Titel volgens Conventional Commits |
 | Documentatie | `docs` | Zie [Documentatiecontroles](#documentatiecontroles) |
 | Versiebeleid | `release-policy` | Zie [Versie- en releasecontroles](#versie--en-releasecontroles) |
@@ -30,6 +30,22 @@ uitbreidingen. Lokale commando's staan in
   de testhaken; het modulecontract.
 - `tests/policy.bats`: de lezer van het centrale beleid (`lib/py/policy.py`), ook met
   ongeldige invoer (dubbele of onbekende sleutels, `NaN`, niet-LTS-versies, symlinks).
+- `tests/validation.bats` (voorbereid voor
+  [#23](https://github.com/SpirosK13/Primous/issues/23), niet op `main`): de eindvalidatie.
+  Het beleid `policy/validation.json` (geldig, voorlopig, consistent met de keten en de
+  preflight, en geweigerde ongeldige varianten); de inventaris met nep-`systemctl`,
+  nep-`ss` en nep-`df` (onverwachte poorten, onleesbare uitvoer, mislukte commando's); per
+  criterium een positieve en een negatieve beoordeling (mislukte, ontbrekende, verlopen of
+  niet-geïmplementeerde module, onvolledige hercontrole, essentiële diensten, schijfruimte,
+  inventaris, CIS-uitkomst van #8, rapportcontroles van #11); waarschuwingen die niet
+  blokkeren (geldige CIS-afwijkingen, regressies, overige mislukte en conflicterende
+  diensten, onverwachte poorten, beperkte ruimte, goedgekeurde DNS-fallback,
+  NTS-providerverlies); de post-reboot-hervalidatie; de rapportstatus via een testdubbel
+  van `report.py` (`validated`, `failed`, `completed` bij een herstartbehoefte, weigering);
+  de deploymentpoort (oud rapport alleen onvoldoende, verlopen of andere boot, rechten);
+  en via `bootstrap.sh` de actuele hercontrole (een na de audit verbroken firewall wordt
+  gevonden, een hangende `validate` wordt na de timeout afgebroken) en
+  `--module validation` als alleen-lezende hercontrole.
 - Iedere test maakt een eigen testmap met het markeringsbestand `.primous-test-root` en
   zet `PRIMOUS_TEST_ROOT`; zie [ARCHITECTURE.md](ARCHITECTURE.md#testhaken).
 

@@ -11,7 +11,9 @@ staan in [INTERFACES.md](INTERFACES.md).
 > centrale versielijst, locking en afgeschermde testhaken) is ingevoerd met issue
 > [#7](https://github.com/SpirosK13/Primous/issues/7). Zolang die pull request niet is
 > gemerged, is `bootstrap.sh` op `main` nog één script dat alle stappen zelf uitvoert,
-> met 20.04 in de lijst van ondersteunde versies en zonder `--module`.
+> met 20.04 in de lijst van ondersteunde versies en zonder `--module`. De eindvalidatie
+> (module `validation`, [#23](https://github.com/SpirosK13/Primous/issues/23)) is voorbereid in
+> een daarop gestapelde pull request en staat evenmin op `main`.
 
 ## Huidige situatie
 
@@ -24,9 +26,11 @@ staan in [INTERFACES.md](INTERFACES.md).
 | `lib/lock.sh` | Lokale locking met `flock` (zie [Locking](#locking)) |
 | `lib/pro.sh` | Alleen-lezende hulpfuncties voor Ubuntu Pro en USG en het vaste CIS-profiel |
 | `lib/py/policy.py` | Strikte lezer van het centrale beleid in `policy/` (`python3 -I`) |
+| `lib/py/validation.py` | Eindvalidatie, inventaris en deploymentpoort (#23, zie [Eindvalidatie](#eindvalidatie-23)) |
 | `modules/<id>.sh` | Eén module per verantwoordelijkheid (zie [Modules](#modules)) |
 | `policy/ubuntu-support.json` | Centrale lijst van Ubuntu LTS-versies (B1) |
 | `policy/preflight.json` | Voorlopige preflight-grenswaarden voor vrije schijfruimte |
+| `policy/validation.json` | Voorlopige criteria en grenswaarden van de eindvalidatie (#23) |
 | `files/nftables/inet-filter.rules` | Firewallregels die na `usg fix` worden geïnstalleerd |
 | `tests/` | Unittests (bats), mocks en een CIS-controle voor de firewallregels |
 | `scripts/` | Ontwikkel- en releasetooling: documentatiecontroles, versiebeleid, releasegate en het bouwen van het distributiearchief |
@@ -57,10 +61,13 @@ geen tests of tooling, zie `.gitattributes`). Zie
 5. **Uitvoering in ketenvolgorde**: per module `apply` en direct daarna `validate`. Een
    mislukte stap stopt de run met exitcode 1 (status `failed`). Een geplande fase krijgt
    de status `not_implemented`.
-6. **Afronden**: samenvatting met de geslaagde en de niet-geïmplementeerde stappen. Zolang
+6. **Eindvalidatie** (module `validation`, eigenaar
+   [#23](https://github.com/SpirosK13/Primous/issues/23); voorbereid, niet op `main`):
+   eerst een actuele hercontrole van alle eerdere fasen, daarna de beoordeling van de
+   kritieke criteria. Zie [Eindvalidatie](#eindvalidatie-23).
+7. **Afronden**: samenvatting met de geslaagde en de niet-geïmplementeerde stappen. Zolang
    er geplande fasen zijn, geldt een volledige run uitdrukkelijk **niet** als gevalideerde
-   bootstrap; de status `validated` bestaat nog niet (eigenaar
-   [#23](https://github.com/SpirosK13/Primous/issues/23)).
+   bootstrap: de uitkomst van de eindvalidatie is dan `failed`.
 
 Statussen in de samenvatting: `ok` (stap uitgevoerd en gevalideerd) en `not_implemented`
 (geplande fase). Een mislukte stap (`failed`) stopt de run met exitcode 1. Het JSON-rapport
@@ -87,7 +94,8 @@ eigenaar-issue maakt van zijn geplande fase een module bij de integratie.
 | 16 | `firewall` | module | [#9](https://github.com/SpirosK13/Primous/issues/9) | ja | — |
 | 17–18 | `password`, `luks` | gepland | [#19](https://github.com/SpirosK13/Primous/issues/19), [#20](https://github.com/SpirosK13/Primous/issues/20) | `not_implemented` | — |
 | 19 | `cis_audit` | module | #8 | ja | ja |
-| 20–21 | `validation`, `report` | gepland | #23, [#11](https://github.com/SpirosK13/Primous/issues/11) | `not_implemented` | — |
+| 20 | `validation` | module | #23 | ja | — |
+| 21 | `report` | gepland | [#11](https://github.com/SpirosK13/Primous/issues/11) | `not_implemented` | — |
 | 22 | `reboot` | module (afrondingshook, ook bij `--module`) | [#24](https://github.com/SpirosK13/Primous/issues/24) | ja | ja |
 
 Hooks voor andere issues zitten in deze keten en in het modulecontract: de
@@ -119,6 +127,7 @@ vóór Pro en updates, zoals het modulecontract voorschrijft.
 | `cis` | `usg fix cis_level1_workstation`, zonder tailoring | `usg` | #8 |
 | `firewall` | nftables standaard weigeren, met syntaxcontrole, back-up en terugzetten | `preflight` | #9 |
 | `cis_audit` | `usg audit` en validatie van het XCCDF-rapport | `usg` | #8 |
+| `validation` | Eindvalidatie: actuele hercontrole van de keten, kritieke criteria, diensten, poorten en schijfruimte; uitkomst `validated` of `failed` | — | #23 |
 | `reboot` | Melden of een herstart nodig is; herstart nooit zelf | — | #24 |
 
 `./bootstrap.sh --list-modules` toont dezelfde lijst (zonder root). De functies, de
@@ -173,7 +182,95 @@ OpenSCAP met rapporten komen in `/usr` en `/var/lib/usg`, en een kernelupdate ze
 extra kernel met initramfs in `/boot` (circa 150–250 MiB). De waarden houden ruime marge
 en worden in de VM-acceptatie (#25, #13) getoetst (beslispunt M7). Bestaat een pad niet
 als aparte map, dan telt het bestandssysteem van de bovenliggende map. De grenswaarden
-van de eindvalidatie zijn eigendom van #23.
+van de eindvalidatie zijn eigendom van #23 (zie [Eindvalidatie](#eindvalidatie-23)).
+
+### Eindvalidatie (#23)
+
+> **Voorbereid** in de pull request van
+> [#23](https://github.com/SpirosK13/Primous/issues/23), gestapeld op die van #7; niet
+> beschikbaar op `main`. Het contract staat in
+> [INTERFACES.md](INTERFACES.md#validatie-en-eindstatus-eigenaar-23-herstart-24).
+
+De eindvalidatie bepaalt als enige of een volledige run `validated` of `failed` is (B4);
+`reboot_required` is van #24. Ze herhaalt geen controles van andere modules, maar
+gebruikt hun uitkomst:
+
+1. **Actuele hercontrole.** Vlak vóór de eindvalidatie voert de orchestrator de
+   alleen-lezende `validate` van iedere eerdere fase opnieuw uit, met een timeout per
+   module. Zo telt de toestand aan het eind van de run en niet die direct na de eigen stap
+   (een firewall die later is verbroken, wordt gevonden). Een geplande fase is
+   `not_implemented`, een ontbrekende module `missing`: beide kritiek.
+2. **Criteria uit het issue** (`criteria` in `policy/validation.json`): Pro/USG,
+   hardening, volledige CIS-audit met vergelijking (#8), locale/tijdzone/toetsenbord, FQDN,
+   DNS met DoT/DNSSEC, NTS, firewall en connectiviteit, pakketbronbeleid en APT-status,
+   beveiligingsupdates, schijfruimte, essentiële diensten en de gevraagde
+   wachtwoordwijziging. Ieder criterium verwijst naar de eigenaar-modules in de keten en
+   eventueel een eigen bron; het is in orde als al die modules bij de hercontrole slagen,
+   geen mislukte kritieke rapportcontrole hebben en de bron in orde is.
+3. **CIS (#8).** Het resultaat van #8 (`section.json`): de fase `final` moet geldig en
+   volledig zijn, met het vaste profiel zonder tailoring, en vergeleken met de baseline.
+   Geldige afwijkingen, regressies (M8-6) en onzekere regels zijn waarschuwingen.
+4. **Systeemgezondheid** (eigen bron van #23, sectie `system`): inventaris van actieve,
+   ingeschakelde en mislukte systemd-diensten (`systemctl list-units`/`list-unit-files`) en
+   luisterende TCP/UDP-poorten (`ss`), en vrije ruimte (`df`). Kritiek: een onvolledige
+   inventaris, een essentiële dienst die niet actief is en ruimte onder de kritieke grens.
+   Waarschuwing: overige mislukte diensten, conflicterende diensten, onverwachte poorten
+   en ruimte onder de waarschuwingsgrens. Niets wordt uitgeschakeld of gewijzigd; algemene
+   hardening blijft van USG.
+
+**Grenswaarden (voorlopig, `"provisional": true`).**
+
+| Onderwerp | Waarde | Onderbouwing |
+| --- | --- | --- |
+| Schijfruimte kritiek | `/` 2048, `/var` 4096, `/boot` 300 MiB | Gelijk aan de preflight: wat een volgende bootstrap, `dist-upgrade` of kernelupdate minimaal nodig heeft; onder die grens is noodzakelijk onderhoud niet zeker mogelijk |
+| Schijfruimte waarschuwing | `/` 4096, `/var` 8192, `/boot` 500 MiB | Ongeveer het dubbele: ruimte voor logs (#11, 90 dagen), CIS-rapporten (#8) en meerdere updates |
+| Essentiële diensten (22.04 en 24.04) | `apparmor`, `dbus`, `systemd-journald`, `systemd-logind`, `systemd-udevd` | Basisdiensten van het systeem die geen module beheert; diensten van modules (chrony #18, nftables #9, resolver #17, unattended-upgrades #22) controleert de eigen module |
+| Toegestane luisterende poorten | 53/tcp+udp en 323/udp alleen loopback, 631/tcp alleen loopback, 68/udp en 546/udp (DHCP-clients) | Lokale DNS-stub, chrony-beheer, lokale printservice en adresconfiguratie; al het andere is een waarschuwing |
+| Conflicterende diensten | `firewalld`, `ufw`, `ntp`, `ntpsec`, `openntpd`, `systemd-timesyncd` | Concurreren met nftables (#9) of chrony (#18); alleen melden |
+| Timeouts | `validate` per module 120 s, systeemcommando 30 s, maximale leeftijd hercontrole voor deployment 900 s | Ruim boven de normale duur; een hangende controle is kritiek in plaats van eindeloos wachten |
+
+**Uitkomst en gereedmelding.** Alleen `validated` (volledige run, geen kritieke fout, geen
+herstart nodig) is een gereedmelding voor deployment. Een deployscript vertrouwt nooit
+alleen op een oud rapport: het maakt een actuele hercontrole (`bootstrap.sh --module
+validation`, alleen lezen) en laat `validation.py ready` beide toetsen (zelfde boot, niet
+ouder dan 900 s, na het eindrapport). Na een herstart voert #24 de hervalidatie uit met
+dezelfde module; dan gelden de post-reboot-audit van #8 en de vergelijking `final` →
+`post-reboot`.
+
+**Huidige stand op deze branch.** Zolang er geplande fasen zijn en `report.py` (#11) en
+de CIS-uitkomst van #8 nog niet zijn geïntegreerd, is de uitkomst van iedere volledige run
+`failed` (categorie `not_implemented`) en volgt er geen gereedmelding. De run faalt
+daardoor niet (M23-1); een echte kritieke fout, zoals een mislukte essentiële dienst,
+geeft wel exitcode 1.
+
+#### Beslispunten eindvalidatie (#23)
+
+Steeds is de voorzichtigste, makkelijk te wijzigen keuze geïmplementeerd; geen van deze
+punten is een nieuw architectuurbesluit.
+
+- **(M23-1)** Uitsluitend `not_implemented`-oorzaken: uitkomst `failed`, maar de run faalt
+  niet (zoals M5). Na integratie van #11 zou exitcode 0 samenvallen met de rapportstatus
+  `failed`, in strijd met de exitcodetabel; dit moet samen met M5 worden beslist.
+- **(M23-2)** De grenswaarden hierboven, en hun plaats: nu `policy/validation.json`,
+  later `limits`/`timeouts` in `policy/defaults.json` van #14 (zoals M7).
+- **(M23-3)** De lijst essentiële diensten per Ubuntu-versie; te verifiëren op de VM's van
+  #25 (met en zonder desktop).
+- **(M23-4)** De toegestane luisterende poorten en de conflicterende diensten
+  (`systemd-timesyncd` hangt samen met M8-4).
+- **(M23-5)** De timeoutwaarden.
+- **(M23-6)** `--module validation` doet geen nieuwe CIS-audit en meldt de CIS-hercontrole
+  daarom als `not_implemented`; een deploymenthercontrole kan zo nooit slagen. Keuze: de
+  laatste `final`/`post-reboot`-uitkomst van #8 gebruiken of een nieuwe audit eisen.
+- **(M23-7)** CIS-regressies baseline → eind blijven waarschuwingen (volgt M8-6).
+- **(M23-8)** Bewijs per module: nu de uitkomst van `validate` en de rapportcontroles;
+  geen minimum aantal geregistreerde controles. Een module die `not_implemented` meldt
+  met een gewone niet-nul exitcode telt als `failed`; een eigen exitcode voor
+  `not_implemented` in het modulecontract (#7) zou dat onderscheid zichtbaar maken.
+- **(M23-9)** De hercontrole is een vaste aanroep vóór `validation` in de lus van
+  `bootstrap.sh` (`chain_recheck`, met `CHAIN_RECHECK`); alternatief is een algemeen
+  hookmechanisme van #7.
+- **(M23-10)** Ook fasen zonder criterium in het issue (`config`, `backup`, `luks`) zijn via
+  de hercontrole kritiek (fail closed).
 
 ### Locking
 

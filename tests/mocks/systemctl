@@ -1,8 +1,43 @@
 #!/usr/bin/env bash
 # Nep-'systemctl' voor de unittests. Toestand: nftables_inactive.
+# Inventaris (#23): 'list-units' en 'list-unit-files' tonen de inhoud van
+# $MOCK_STATE/systemctl_units resp. systemctl_unit_files, anders een gezonde standaard;
+# met $MOCK_STATE/systemctl_list_fail falen ze (exitcode 1).
 printf 'systemctl %s\n' "$*" >>"$MOCK_LOG"
 if [[ "$*" == "is-active --quiet nftables" ]]; then
     [[ -f "$MOCK_STATE/nftables_inactive" ]] && exit 3
     exit 0
 fi
+case "${1:-}" in
+    list-units)
+        [[ ! -f "$MOCK_STATE/systemctl_list_fail" ]] || exit 1
+        if [[ -f "$MOCK_STATE/systemctl_units" ]]; then
+            cat "$MOCK_STATE/systemctl_units"
+        else
+            cat <<'UNITS'
+apparmor.service                 loaded active exited  Load AppArmor profiles
+chrony.service                   loaded active running chrony, an NTP client/server
+dbus.service                     loaded active running D-Bus System Message Bus
+nftables.service                 loaded active exited  nftables
+systemd-journald.service         loaded active running Journal Service
+systemd-logind.service           loaded active running User Login Management
+systemd-udevd.service            loaded active running Rule-based Manager for Device Events and Files
+unattended-upgrades.service      loaded active running Unattended Upgrades Shutdown
+UNITS
+        fi
+        ;;
+    list-unit-files)
+        [[ ! -f "$MOCK_STATE/systemctl_list_fail" ]] || exit 1
+        if [[ -f "$MOCK_STATE/systemctl_unit_files" ]]; then
+            cat "$MOCK_STATE/systemctl_unit_files"
+        else
+            cat <<'FILES'
+apparmor.service            enabled enabled
+chrony.service              enabled enabled
+nftables.service            enabled enabled
+unattended-upgrades.service enabled enabled
+FILES
+        fi
+        ;;
+esac
 exit 0

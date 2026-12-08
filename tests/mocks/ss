@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Nep-'ss' voor de unittests (#23, alleen 'ss -H -l -n -t -u -p'). Toont de inhoud van
+# $MOCK_STATE/ss_output, anders een gezonde standaard; met $MOCK_STATE/ss_fail
+# exitcode 1.
+set -euo pipefail
+printf 'ss %s\n' "$*" >>"$MOCK_LOG"
+[[ ! -f "$MOCK_STATE/ss_fail" ]] || exit 1
+if [[ -f "$MOCK_STATE/ss_output" ]]; then
+    cat "$MOCK_STATE/ss_output"
+    exit 0
+fi
+cat <<'OUT'
+udp   UNCONN 0      0      127.0.0.53%lo:53        0.0.0.0:*    users:(("systemd-resolve",pid=601,fd=13))
+udp   UNCONN 0      0          127.0.0.1:323       0.0.0.0:*    users:(("chronyd",pid=700,fd=5))
+udp   UNCONN 0      0              [::1]:323          [::]:*    users:(("chronyd",pid=700,fd=6))
+tcp   LISTEN 0      4096   127.0.0.53%lo:53        0.0.0.0:*    users:(("systemd-resolve",pid=601,fd=14))
+OUT

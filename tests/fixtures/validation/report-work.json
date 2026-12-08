@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "run_id": "20261208T080000Z-0123abcd",
+  "mode": "full",
+  "status": "running",
+  "checks": [
+    { "module": "dns", "id": "dot", "severity": "critical", "ok": true, "detail": "DoT actief", "at": "2026-12-08T08:00:10Z" },
+    { "module": "dns", "id": "fallback", "severity": "warning", "ok": true, "detail": "geen fallback", "at": "2026-12-08T08:00:10Z" }
+  ],
+  "reboot": { "required": false, "reasons": [] },
+  "sections": {}
+}

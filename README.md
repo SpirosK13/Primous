@@ -61,6 +61,13 @@ Zolang nog niet alle fasen van de doelarchitectuur zijn geïmplementeerd, meldt 
 volledige run welke fasen `not_implemented` zijn en geldt die run niet als gevalideerde
 bootstrap.
 
+**Gepland** ([#23](https://github.com/SpirosK13/Primous/issues/23), voorbereid op een
+gestapelde branch, niet op `main`): een eindvalidatie aan het eind van de volledige keten
+die alle eerdere stappen opnieuw controleert, systeemdiensten, luisterende poorten en
+schijfruimte beoordeelt en de uitkomst `validated` of `failed` bepaalt. Alleen bij
+`validated` is het systeem gereed voor deployment; zie
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#eindvalidatie-23).
+
 ## CIS Level 1 Workstation
 
 De hardening gebruikt de officiële route van Canonical: de

@@ -65,7 +65,7 @@ readonly CHAIN=(
     "password      gepland #19 full"
     "luks          gepland #20 full"
     "cis_audit     module  #8  full,audit"
-    "validation    gepland #23 full"
+    "validation    module  #23 full"
     "report        gepland #11 full"
     "reboot        module  #24 full,audit,altijd"
 )
@@ -94,6 +94,57 @@ load_module() {
     . "$file"
     for fn in describe requires preflight plan apply validate; do
         declare -F "mod_${id}_$fn" >/dev/null || die "Module $id mist de functie mod_${id}_$fn."
+    done
+}
+
+# --- Actuele hercontrole voor de eindvalidatie (#23) ------------------------------
+# Voert vlak vóór de eindvalidatie de alleen-lezen 'validate' van iedere eerdere fase
+# van de volledige keten opnieuw uit, elk als afzonderlijk proces (zodat 'set -e' in de
+# module werkzaam blijft; stdin /dev/null), begrensd door
+# timeouts.module_validate_seconds uit policy/validation.json. Een geplande fase is
+# not_implemented. De uitkomst staat in
+# CHAIN_RECHECK ("ID TYPE EIGENAAR RESULTAAT", RESULTAAT ok, failed, timeout,
+# not_implemented of missing) en wordt gelezen door modules/validation.sh. Zo roepen
+# modules elkaar nooit rechtstreeks aan.
+CHAIN_RECHECK=()
+chain_recheck() {
+    local target="$1" id limit pid deadline rc result
+    limit="$(python3 -I "$SCRIPT_DIR/lib/py/validation.py" timeout "$SCRIPT_DIR/policy/validation.json" \
+        module_validate_seconds)"
+    CHAIN_RECHECK=()
+    for id in "${CHAIN_IDS[@]}"; do
+        [[ "$id" != "$target" ]] || break
+        has_mode "$id" full || continue
+        if [[ "${CHAIN_TYPE[$id]}" != "module" ]]; then
+            CHAIN_RECHECK+=("$id gepland ${CHAIN_OWNER[$id]} not_implemented")
+            continue
+        fi
+        if [[ ! -f "$SCRIPT_DIR/modules/$id.sh" ]]; then
+            CHAIN_RECHECK+=("$id module ${CHAIN_OWNER[$id]} missing")
+            continue
+        fi
+        load_module "$id"
+        rc=0
+        # Eigen procesgroep (set -m), zodat bij een timeout ook kindprocessen stoppen.
+        set -m
+        "mod_${id}_validate" </dev/null &
+        pid=$!
+        set +m
+        deadline=$((SECONDS + limit))
+        while kill -0 "$pid" 2>/dev/null && ((SECONDS < deadline)); do
+            sleep 0.1
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -TERM -- "-$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            result=timeout
+            error "Hercontrole van $id duurde langer dan $limit s; afgebroken."
+        else
+            wait "$pid" || rc=$?
+            result=failed
+            [[ $rc -ne 0 ]] || result=ok
+        fi
+        CHAIN_RECHECK+=("$id module ${CHAIN_OWNER[$id]} $result")
     done
 }
 
@@ -300,6 +351,9 @@ for id in "${SELECTED[@]}"; do
         continue
     fi
     core_set_phase apply "$id"
+    if [[ "$id" == "validation" ]]; then
+        chain_recheck "$id"
+    fi
     "mod_${id}_apply"
     "mod_${id}_validate"
     STEP_STATUS[$id]="ok"
