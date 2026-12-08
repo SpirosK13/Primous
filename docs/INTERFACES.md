@@ -245,6 +245,61 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 - #9 compileert de allowlist uit alle aanwezige bestanden; een module zonder bestand krijgt
   geen uitgaand verkeer. Deploymentuitbreidingen volgen een eigen, gecontroleerd pad (#9).
 
+Verfijning door #9 (geïmplementeerd in `lib/py/firewall.py`; de strikte firewall is
+voorbereid maar nog niet actief, zie
+[ARCHITECTURE.md](ARCHITECTURE.md#firewall-9)):
+
+- **Bestand.** Gewoon bestand (geen symlink), hoogstens 64 KiB, strikte JSON (geen
+  dubbele of onbekende sleutels, geen `NaN`/`Infinity`), `schema_version` 1. `module` is
+  gelijk aan de bestandsnaam zonder `.json`: kleine letters, cijfers en `_`, beginnend met
+  een letter, hoogstens 24 tekens; het voorvoegsel `deploy_` is voorbehouden aan
+  deploymentuitbreidingen. `destinations` is een niet-lege lijst van hoogstens 64
+  bestemmingen. Alleen `*.json` in de map; ieder ander bestand is een fout.
+- **Bestemming.** Verplicht: `purpose` (1–120 tekens, geen stuurtekens, `"` of `\`),
+  `protocol` (`tcp` of `udp`), `port` (geheel getal 1–65535) en `dynamic`. Met
+  `"dynamic": false` precies `addresses`, met `"dynamic": true` precies `hosts`; beide
+  niet-lege lijsten van hoogstens 32 unieke waarden.
+  - `addresses`: losse globale unicastadressen; geen prefixen, zone-ID's, privé-,
+    loopback-, link-local-, multicast-, documentatie- of IPv4-mapped adressen.
+  - `hosts`: volledige hostnamen in kleine letters (minstens twee labels, geen
+    jokertekens, geen afsluitende punt, geen IP-adres).
+- **Optionele velden (verfijning, M-SUM2).**
+  - `service_users`: systeemgebruikers (namen) die de verbinding mogen openen; de regel
+    krijgt `meta skuid` met hun uid's. Ontbrekende gebruikers vallen weg; bestaat er geen
+    enkele, dan faalt het genereren (fail closed). Zonder dit veld geldt de regel voor
+    ieder lokaal proces, nog steeds beperkt tot bestemming, protocol en poort.
+  - `verified`: `true` als de bestemming geverifieerd is (bijv. op VM #25); standaard
+    `false`. Informatief: `firewall.py check` toont de status; of ongeverifieerde
+    bestemmingen geweigerd moeten worden, is **(M9-8)**.
+  - `architectures` (dpkg-architecturen) en `releases` (`JJ.04`): de bestemming geldt
+    alleen daar (bijv. `ports.ubuntu.com`). Zonder bekende architectuur of release faalt
+    het genereren (fail closed).
+- **Altijd geweigerd (B6).** Poort 53 (TCP en UDP) in ieder bestand; poort 853 buiten de
+  module `dns`. De ruleset blokkeert en logt bovendien alle overige uitgaande 53/853.
+- **Deploymentuitbreidingen.** `/etc/primous/network.d/deploy_<naam>.json` (B9), zelfde
+  schema; map en bestanden van root en niet schrijfbaar voor groep of anderen. Ze komen
+  in een eigen blok ná de modulebestemmingen en de DNS-blokkade. Omdat de ruleset bij
+  iedere run uit deze bronnen wordt gegenereerd, overleven geldige uitbreidingen herhaalde
+  bootstrap en USG-fix; een ongeldige uitbreiding stopt de run in de preflight. Alleen
+  uitgaand verkeer; inkomende uitbreidingen zijn **(M9-9)**.
+- **Dynamische bestemmingen (M2, uitgewerkt als M9-1 t/m M9-3).** Iedere dynamische
+  bestemming krijgt per adresfamilie een lege set (`flags timeout`, hoogstens 64
+  elementen) met de naam `<module>_<n>_v4` en `<module>_<n>_v6`. Een updater vult die
+  sets via de lokale validerende resolver; tot dan is de bestemming geblokkeerd (fail
+  closed). `firewall.py dynamic-sets` levert het manifest (set, familie, module, hosts) en
+  `firewall.py elements` zet opgeloste adressen om in `add element`-opdrachten: alleen
+  hosts uit het manifest, alleen globale unicastadressen (bescherming tegen
+  DNS-rebinding), timeout = TTL begrensd tot 15 minuten–24 uur. De updater zelf (resolutie,
+  timer, aanroep vóór APT) is gepland.
+- **Ruleset.** Tabel `inet filter`, die als geheel atomair wordt vervangen
+  (`table`/`delete table`/definitie in één `nft -f`); andere tabellen blijven ongemoeid.
+  Basisregels: loopback, `ct state established,related`, `ct state invalid` weigeren,
+  ICMPv6-ND en MLD alleen op de link, ICMP(v6)-foutmeldingen, DHCPv4/v6-client, geen ICMP
+  echo. Logging van geweigerd verkeer per chain met `limit rate 5/minute burst 10`.
+- **Lezers.** `firewall.py check|render|dynamic-sets|elements` (`python3 -I`); exitcode 1
+  bij ongeldig beleid of ongeldige invoer (dan geen uitvoer), 2 bij verkeerd gebruik.
+  Alleen `modules/firewall.sh` en de geplande updater roepen het aan.
+
 ## Validatie en eindstatus (eigenaar #23; herstart #24)
 
 - Iedere module registreert in `mod_<id>_validate` controles met
@@ -318,6 +373,8 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 
 - **(M1)** Exitcode bij een afgewezen bevestiging: 0 behouden of een eigen code invoeren.
 - **(M2)** Veilige behandeling van dynamische (CDN-)bestemmingen in een default-deny-firewall.
+  Uitgewerkt door #9 als M9-1 t/m M9-3 (voorzichtigste keuze geïmplementeerd); zie
+  [ARCHITECTURE.md](ARCHITECTURE.md#beslispunten-firewall-9).
 - **(M3)** Mappenstructuur `lib/`, `modules/` en `policy/` zoals hierboven (door #7 zo
   ingevoerd).
 - **(M4)** `--skip-cis` is nu een verouderde alias van `--module packages`; wanneer de optie

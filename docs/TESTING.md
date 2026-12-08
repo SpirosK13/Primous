@@ -12,7 +12,7 @@ uitbreidingen. Lokale commando's staan in
 | --- | --- | --- |
 | Statisch | `shellcheck`, `shfmt` | ShellCheck en opmaak volgens `.editorconfig` voor scripts, tests en mocks |
 | Unittests | `bats` | `tests/*.bats`; nep-commando's uit `tests/mocks/` en alle systeempaden in een testmap (`PRIMOUS_TEST_ROOT`), er wordt nooit echt apt, dpkg, pro, usg, nft of sudo aangeroepen |
-| Integratie | `integration` | Op een Ubuntu 24.04-runner van GitHub Actions: firewallregels laden in een aparte netwerk-namespace en toetsen met `tests/check-nft-cis.sh`, `--help`/`--version`/`--list-modules` zonder root, `--module preflight`, tweemaal `--module packages --yes` (volledige apt-route), en een negatieve test zonder terminal en zonder Pro (exitcode 3) |
+| Integratie | `integration` | Op een Ubuntu 24.04-runner van GitHub Actions: firewallregels laden in een aparte netwerk-namespace en toetsen met `tests/check-nft-cis.sh`, hetzelfde voor de uit het testbeleid gegenereerde strikte ruleset, `--help`/`--version`/`--list-modules` zonder root, `--module preflight`, tweemaal `--module packages --yes` (volledige apt-route), en een negatieve test zonder terminal en zonder Pro (exitcode 3) |
 | PR-titel | `commitlint` | Titel volgens Conventional Commits |
 | Documentatie | `docs` | Zie [Documentatiecontroles](#documentatiecontroles) |
 | Versiebeleid | `release-policy` | Zie [Versie- en releasecontroles](#versie--en-releasecontroles) |
@@ -30,6 +30,16 @@ uitbreidingen. Lokale commando's staan in
   de testhaken; het modulecontract.
 - `tests/policy.bats`: de lezer van het centrale beleid (`lib/py/policy.py`), ook met
   ongeldige invoer (dubbele of onbekende sleutels, `NaN`, niet-LTS-versies, symlinks).
+- `tests/firewall.bats`: de generator van de strikte firewall (`lib/py/firewall.py`,
+  issue [#9](https://github.com/SpirosK13/Primous/issues/9)) met het testbeleid uit
+  `tests/fixtures/network/`: default drop in alle drie de chains, geen algemene
+  HTTP(S)-regel, DoT/NTS/APT alleen naar sets en voor de dienstgebruiker, blokkade van
+  externe 53 en ongeautoriseerde DoT, IPv4/IPv6, deploymentuitbreidingen, voorwaarden per
+  architectuur en release, de dynamische sets en hun elementen, en ongeldig beleid
+  (fail closed). Twee tests gebruiken echte nftables in een eigen gebruikers- en
+  netwerk-namespace (`unshare -rn`) en worden overgeslagen als dat niet kan; de host
+  wordt nooit gewijzigd. De firewalltests in `tests/bootstrap.bats` dekken de module:
+  conflictdetectie, de strikte kandidaat in de preflight en de bestandscontrole.
 - Iedere test maakt een eigen testmap met het markeringsbestand `.primous-test-root` en
   zet `PRIMOUS_TEST_ROOT`; zie [ARCHITECTURE.md](ARCHITECTURE.md#testhaken).
 

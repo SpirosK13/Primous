@@ -121,7 +121,14 @@ doet het na `usg fix` zelf (niet bij `--audit-only`):
 - **forward**: geweigerd (Docker, libvirt-NAT en dergelijke werken dan niet);
 - controleert eerst de syntax (`nft -c`), bewaart de oude bestanden met het achtervoegsel
   `.primous-bak-<tijd>`, zet ze terug als het laden mislukt, en controleert daarna dat
-  `policy drop` actief is.
+  `policy drop` actief is en dat beide bestanden overeenkomen met de Primous-configuratie.
+
+Op de voorbereidende branch van [#9](https://github.com/SpirosK13/Primous/issues/9) (nog
+niet op `main`) controleert de preflight bovendien vooraf: een actieve `firewalld` stopt de
+run zonder wijzigingen; andere nftables-tabellen (die bij het laden verdwijnen) en een
+actieve SSH-dienst (nieuwe inkomende verbindingen worden geblokkeerd) worden gemeld. De
+strikte uitgaande firewall is daar voorbereid maar nog niet actief en wordt als
+`not_implemented` gemeld; zie [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#firewall-9).
 
 Wil je een inkomende poort openzetten, pas dan `files/nftables/inet-filter.rules` aan via
 een pull request.
