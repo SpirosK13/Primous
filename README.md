@@ -100,6 +100,10 @@ een pull request.
 - `usg fix` wijzigt systeembrede instellingen (o.a. firewall, SSH, wachtwoordbeleid,
   auditd, kernelparameters) en heeft geen 'ongedaan maken'. Maak eerst een back-up of
   snapshot en test bij voorkeur eerst in een VM.
+- Gericht herstel van door Primous beheerde configuraties is **gepland**
+  ([#10](https://github.com/SpirosK13/Primous/issues/10), nog niet op `main`); ook dan
+  blijft een volledige systeemback-up jouw verantwoordelijkheid. Zie
+  [SECURITY.md](SECURITY.md#back-ups-en-herstel-gepland).
 - Begin met `--audit-only` om te zien wat er zou veranderen. `--audit-only` slaat alleen
   de hardening (`usg fix`) over; de apt-updates en de installatie van USG gebeuren wel.
 - Het profiel ligt vast: Primous past altijd het volledige profiel

@@ -148,6 +148,21 @@ De volledige tekst van de besluiten staat in Epic #6.
 | Versiebeheer en releases | [#4](https://github.com/SpirosK13/Primous/issues/4) |
 | Rulesets en Actions-beleid | [#5](https://github.com/SpirosK13/Primous/issues/5) |
 
+### Configuratieherstel
+
+Voorbereid in [#10](https://github.com/SpirosK13/Primous/issues/10) op de branch
+`feat/issue-10-backup` (niet op `main`): `lib/backup.sh` en `lib/py/backup.py`. Iedere
+module registreert vóór een wijziging haar beheerde configuraties (bestanden,
+oorspronkelijke afwezigheid, actieve nftables-ruleset), schrijft atomair met validatie
+en herstelt bij een fout in omgekeerde volgorde. Een lokale systemd-timer herstelt ook
+zonder netwerk en na verlies van de uitvoerende verbinding; een offline herstel-CLI werkt
+per uitvoering. Herstel geldt nooit als geslaagde eindstatus. De bestaande
+firewallback-up in `bootstrap.sh` (`.primous-bak-<tijd>`) wordt bij de integratie in
+[#7](https://github.com/SpirosK13/Primous/issues/7) en
+[#9](https://github.com/SpirosK13/Primous/issues/9) vervangen. Contract, opslag en
+bewaarbeleid: [INTERFACES.md](INTERFACES.md#back-up-atomair-schrijven-en-herstel-eigenaar-10);
+gebruikersinformatie: [SECURITY.md](../SECURITY.md#back-ups-en-herstel-gepland).
+
 ### Buiten scope
 
 Het toekomstige platform zelf, serverprofielen, andere distributies, een algemeen
