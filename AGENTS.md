@@ -13,6 +13,9 @@ extra moeten weten en dupliceert die afspraken niet.
   PR-template volledig in, inclusief *Documentatie-impact*.
 - Voer vóór het openen van een PR de [lokale controles](CONTRIBUTING.md#lokale-controles) uit.
 - Doorloop de [Definition of Done](CONTRIBUTING.md#definition-of-done).
+- Verhoog nooit handmatig een versie en voeg geen releasesecties toe aan `CHANGELOG.md`;
+  releases zijn automatisch. Kies de PR-titel en de *Versie-impact* volgens het
+  [versiebeheer](CONTRIBUTING.md#versiebeheer).
 
 ## Documentatie
 

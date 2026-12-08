@@ -34,8 +34,20 @@ is_tty() { [[ -n "${PRIMOUS_TEST_TTY:-}" || -t 0 ]]; }
 
 usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
+# Versie: in een Git-checkout afgeleid van de release-tags (alleen een schone
+# checkout precies op een tag vX.Y.Z toont X.Y.Z, anders 'ontwikkelversie (...)');
+# buiten Git uit het VERSION-bestand van het officiële distributiearchief.
 version() {
-    if [[ -f "$SCRIPT_DIR/VERSION" ]]; then
+    local describe
+    if [[ -e "$SCRIPT_DIR/.git" ]] && command -v git >/dev/null 2>&1 &&
+        describe="$(GIT_OPTIONAL_LOCKS=0 git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR" \
+            describe --tags --match 'v[0-9]*' --dirty --always 2>/dev/null)"; then
+        if [[ "$describe" =~ ^v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
+            echo "${BASH_REMATCH[1]}"
+        else
+            echo "ontwikkelversie ($describe)"
+        fi
+    elif [[ -f "$SCRIPT_DIR/VERSION" ]]; then
         cat "$SCRIPT_DIR/VERSION"
     else
         echo "onbekend"

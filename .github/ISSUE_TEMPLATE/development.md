@@ -30,7 +30,7 @@ aangrenzende verantwoordelijkheden (zie de eigenaarschapsmatrix in Epic #6). -->
 - Compatibiliteit:
 - Documentatie:
 - Tests:
-- Versie:
+- Versie: <!-- geen release, patch, minor of breaking change; volgt uit het type van de PR-titel -->
 
 ## Acceptatiecriteria
 

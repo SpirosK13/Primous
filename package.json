@@ -1,14 +1,16 @@
 {
   "name": "primous-tooling",
   "private": true,
-  "description": "Ontwikkeltooling voor Primous (documentatiecontroles). Geen runtime-afhankelijkheid van bootstrap.sh.",
+  "description": "Ontwikkel- en releasetooling voor Primous (documentatiecontroles, semantic-release). Geen runtime-afhankelijkheid van bootstrap.sh.",
   "license": "MIT",
   "scripts": {
     "lint:md": "markdownlint-cli2"
   },
   "devDependencies": {
+    "@semantic-release/github": "12.0.11",
     "markdownlint-cli2": "0.24.2",
     "remark-cli": "12.0.1",
-    "remark-validate-links": "13.1.0"
+    "remark-validate-links": "13.1.0",
+    "semantic-release": "25.0.9"
   }
 }

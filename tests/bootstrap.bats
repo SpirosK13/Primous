@@ -33,10 +33,13 @@ teardown() {
     [ ! -s "$MOCK_LOG" ]
 }
 
-@test "--version toont de inhoud van VERSION" {
+@test "--version zonder git en zonder VERSION-bestand toont 'onbekend'" {
+    # De sandbox heeft geen git in PATH en de repository geen VERSION-bestand;
+    # de overige versiescenario's staan in tests/release.bats.
     run_bootstrap --version
     [ "$status" -eq 0 ]
-    [ "$output" = "$(cat "$ROOT/VERSION")" ]
+    [ "$output" = "onbekend" ]
+    [ ! -s "$MOCK_LOG" ]
 }
 
 @test "onbekende optie geeft exitcode 2" {

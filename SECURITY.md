@@ -37,6 +37,12 @@ behandeld.
 - **Onbeoordeelde code krijgt geen secrets.** Workflows die op pull requests draaien hebben
   geen toegang tot secrets en minimale rechten. Echte Ubuntu Pro- en USG-tests draaien
   alleen op vertrouwde code.
+- **Releases alleen via het releasemechanisme.** Alleen de job `release` van de workflow
+  *Release* heeft `contents: write`, uitsluitend met `GITHUB_TOKEN` (geen PAT of GitHub
+  App-credential), en alleen na de releasegate op een commit van `main`. Er wordt niets
+  naar `main` geschreven. Zie [CONTRIBUTING.md](CONTRIBUTING.md#versiebeheer).
+- **Archief controleren.** Controleer een gedownload distributiearchief met het
+  bijbehorende `.sha256`-bestand (`sha256sum -c`).
 - **Minimale rechten in workflows.** Elke workflow declareert `permissions`; GitHub Actions
   worden vastgepind op een volledige commit-SHA (handhaving: issue #5).
 - **Fail closed.** Bij twijfel stopt een script met een fout in plaats van een onveilige

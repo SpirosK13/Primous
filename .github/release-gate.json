@@ -1,0 +1,17 @@
+{
+  "required": [
+    { "check": "shellcheck" },
+    { "check": "shfmt" },
+    { "check": "bats" },
+    { "check": "integration" },
+    { "check": "docs" },
+    { "check": "release-policy" }
+  ],
+  "conditional": [
+    {
+      "description": "Echte CIS-integratietest met Ubuntu Pro en volledige hardening (workflow 'Integratie CIS (Ubuntu Pro)', modus fix, op main)",
+      "paths": ["bootstrap.sh", "files/"],
+      "required": [{ "check": "cis (fix)" }]
+    }
+  ]
+}

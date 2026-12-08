@@ -11,3 +11,6 @@
 
 # Node.js-ontwikkeltooling
 node_modules/
+dist/
+# Alleen in het distributiearchief; nooit in de repository (B2).
+/VERSION

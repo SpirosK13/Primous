@@ -1,0 +1,171 @@
+// Primous-releaseplugin voor semantic-release (issue #4, besluit B2).
+//
+// - analyzeCommits: bepaalt het releasetype uitsluitend uit de eerste regel van
+//   ieder commitbericht. Bij squash merges is dat de gevalideerde PR-titel.
+//   De rest van het bericht (ook een eventuele 'BREAKING CHANGE:'-voettekst)
+//   telt niet mee: een breaking change wordt alleen met '!' in de titel gemarkeerd.
+// - 0.x-beleid: tijdens 0.x geeft een breaking change een minor-release. De
+//   overgang naar 1.0.0 gebeurt alleen als release/policy.json dat expliciet
+//   toestaat ("allow_1_0_0": true); verifyRelease weigert anders iedere 1.x.
+// - generateNotes: Nederlandse release notes, gegroepeerd per soort wijziging.
+// - prepare: bouwt het distributiearchief (met VERSION) via scripts/build-dist.sh.
+//
+// Deze plugin schrijft niets naar main; tag en GitHub Release maakt
+// semantic-release met @semantic-release/github.
+
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+export const HEADER_RE =
+  /^(feat|fix|docs|chore|refactor|perf|test|ci|build|style|revert)(\(([a-z0-9._-]+)\))?(!)?: (.+)$/;
+
+const RANK = { patch: 1, minor: 2, major: 3 };
+
+export function parseHeader(message) {
+  const header = String(message ?? "").split("\n", 1)[0].trim();
+  const match = HEADER_RE.exec(header);
+  if (!match) return null;
+  return { type: match[1], scope: match[3] ?? null, breaking: Boolean(match[4]), subject: match[5] };
+}
+
+// Releasetype van één commit, los van het 0.x-beleid.
+export function commitReleaseType(message) {
+  const parsed = parseHeader(message);
+  if (!parsed) return null;
+  if (parsed.breaking) return "major";
+  if (parsed.type === "feat") return "minor";
+  if (["fix", "perf", "revert"].includes(parsed.type)) return "patch";
+  return null;
+}
+
+function majorOf(version) {
+  return Number.parseInt(String(version).split(".", 1)[0], 10);
+}
+
+// Releasetype voor een reeks commits, met het 0.x-beleid toegepast.
+export function decideReleaseType(messages, lastVersion, policy) {
+  let highest = null;
+  for (const message of messages) {
+    const type = commitReleaseType(message);
+    if (type && (!highest || RANK[type] > RANK[highest])) highest = type;
+  }
+  if (!highest) return null;
+  if (lastVersion && majorOf(lastVersion) === 0) {
+    // Bewuste overgang naar 1.0.0: iedere releasewaardige wijziging wordt 1.0.0.
+    if (policy.allow_1_0_0 === true) return "major";
+    if (highest === "major") return "minor";
+  }
+  return highest;
+}
+
+export function loadPolicy(cwd) {
+  const file = path.join(cwd, "release", "policy.json");
+  const policy = JSON.parse(readFileSync(file, "utf8"));
+  if (typeof policy.allow_1_0_0 !== "boolean") {
+    throw new Error("release/policy.json: 'allow_1_0_0' moet true of false zijn.");
+  }
+  return policy;
+}
+
+export function verifyConditions(_pluginConfig, { cwd }) {
+  loadPolicy(cwd);
+}
+
+export function analyzeCommits(_pluginConfig, { cwd, commits, lastRelease, logger }) {
+  const policy = loadPolicy(cwd);
+  const type = decideReleaseType(
+    commits.map((commit) => commit.message),
+    lastRelease?.version,
+    policy,
+  );
+  logger.log("Releasetype volgens het Primous-beleid: %s", type ?? "geen release");
+  return type ?? null;
+}
+
+export function verifyRelease(_pluginConfig, { cwd, lastRelease, nextRelease }) {
+  const policy = loadPolicy(cwd);
+  if (!lastRelease?.version) {
+    throw new Error(
+      "Geen eerdere release-tag gevonden. Primous gaat uit van de bestaande tag v0.1.0; " +
+        "zonder die tag zou semantic-release met 1.0.0 beginnen. Release geweigerd.",
+    );
+  }
+  if (majorOf(nextRelease.version) >= 1 && majorOf(lastRelease.version) === 0 && policy.allow_1_0_0 !== true) {
+    throw new Error(
+      `Release ${nextRelease.version} geweigerd: de overgang naar 1.0.0 vereist "allow_1_0_0": true in release/policy.json.`,
+    );
+  }
+}
+
+const SECTIONS = [
+  ["breaking", "Breaking changes"],
+  ["feat", "Nieuwe functionaliteit"],
+  ["fix", "Reparaties"],
+  ["perf", "Prestaties"],
+  ["revert", "Teruggedraaid"],
+];
+
+export function repositoryWebUrl(repositoryUrl) {
+  let url = String(repositoryUrl ?? "").trim();
+  url = url.replace(/^git\+/, "").replace(/\.git$/, "");
+  const ssh = /^git@([^:]+):(.+)$/.exec(url);
+  if (ssh) url = `https://${ssh[1]}/${ssh[2]}`;
+  url = url.replace(/^(https?:\/\/)[^@/]+@/, "$1");
+  return /^https?:\/\//.test(url) ? url : null;
+}
+
+export function buildNotes({ commits, lastRelease, nextRelease, repositoryUrl, policy, date }) {
+  const web = repositoryWebUrl(repositoryUrl);
+  const groups = Object.fromEntries(SECTIONS.map(([key]) => [key, []]));
+  for (const commit of commits) {
+    const parsed = parseHeader(commit.message);
+    if (!parsed) continue;
+    const key = parsed.breaking ? "breaking" : parsed.type;
+    if (!groups[key]) continue;
+    const scope = parsed.scope ? `**${parsed.scope}:** ` : "";
+    const short = String(commit.hash ?? "").slice(0, 7);
+    const ref = short ? (web ? ` ([${short}](${web}/commit/${commit.hash}))` : ` (${short})`) : "";
+    groups[key].push(`- ${scope}${parsed.subject}${ref}`);
+  }
+
+  const compare =
+    web && lastRelease?.gitTag ? `${web}/compare/${lastRelease.gitTag}...${nextRelease.gitTag}` : null;
+  const title = compare ? `[${nextRelease.version}](${compare})` : nextRelease.version;
+  const lines = [`## ${title} (${date})`];
+  for (const [key, label] of SECTIONS) {
+    if (groups[key].length) lines.push("", `### ${label}`, "", ...groups[key]);
+  }
+  if (policy.changelog_history_until && lastRelease?.version === policy.changelog_history_until) {
+    const link = web ? `${web}/blob/${nextRelease.gitTag}/CHANGELOG.md` : "CHANGELOG.md";
+    lines.push(
+      "",
+      "### Historie",
+      "",
+      `De uitgebreide beschrijving van de wijzigingen sinds ${policy.changelog_history_until} staat in de ` +
+        `bevroren [CHANGELOG.md](${link}). Vanaf deze release staat nieuwe release-informatie ` +
+        "uitsluitend in GitHub Releases.",
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+export function generateNotes(_pluginConfig, { cwd, commits, lastRelease, nextRelease, options }) {
+  return buildNotes({
+    commits,
+    lastRelease,
+    nextRelease,
+    repositoryUrl: options.repositoryUrl,
+    policy: loadPolicy(cwd),
+    date: new Date().toISOString().slice(0, 10),
+  });
+}
+
+export function prepare(_pluginConfig, { cwd, nextRelease, logger }) {
+  const script = path.join(cwd, "scripts", "build-dist.sh");
+  const output = execFileSync(script, [nextRelease.version, path.join(cwd, "dist")], {
+    cwd,
+    encoding: "utf8",
+  });
+  logger.log(output.trim());
+}

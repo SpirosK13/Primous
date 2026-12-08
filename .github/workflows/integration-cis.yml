@@ -3,6 +3,8 @@ name: Integratie CIS (Ubuntu Pro)
 # Handmatig starten via Actions → "Integratie CIS (Ubuntu Pro)" → Run workflow.
 # Vereist het repository-secret PRO_TOKEN. De runner wordt tijdelijk aan
 # Ubuntu Pro gekoppeld (gebruikt één plek) en aan het eind altijd ontkoppeld.
+# Een geslaagde run in modus "fix" op main is voor hardeningwijzigingen een
+# voorwaarde voor een release (issue #4); de releaseworkflow start daarna vanzelf.
 
 on:
   workflow_dispatch:
@@ -22,10 +24,13 @@ concurrency:
 
 jobs:
   cis:
+    # De naam bevat de modus: de releasegate (.github/release-gate.json) vereist
+    # bij hardeningwijzigingen een geslaagde "cis (fix)" op de te publiceren commit.
+    name: cis (${{ inputs.mode }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Tokenbestand klaarzetten
         env:
@@ -64,7 +69,7 @@ jobs:
 
       - name: USG-rapport uploaden
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: usg-report-${{ inputs.mode }}
           path: ${{ runner.temp }}/usg-report

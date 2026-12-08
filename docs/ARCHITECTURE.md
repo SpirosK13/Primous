@@ -12,16 +12,22 @@ en de bijbehorende issues; dit document verwijst ernaar en herhaalt ze niet voll
 | Pad | Rol |
 | --- | --- |
 | `bootstrap.sh` | Eén script dat alle stappen uitvoert |
-| `VERSION` | Huidig versienummer; `bootstrap.sh --version` toont dit |
 | `files/nftables/inet-filter.rules` | Firewallregels die na `usg fix` worden geïnstalleerd |
 | `tests/` | Unittests (bats), mocks en een CIS-controle voor de firewallregels |
-| `scripts/check_docs.py` | Documentatiecontroles (alleen ontwikkeltooling) |
-| `.github/workflows/` | CI, Commitlint, documentatiecontrole, handmatige CIS-integratietest en release |
+| `scripts/` | Ontwikkel- en releasetooling: documentatiecontroles, versiebeleid, releasegate en het bouwen van het distributiearchief |
+| `release/`, `.releaserc.json` | Configuratie en plugin voor semantic-release (versiebeleid, release notes, archief) |
+| `.github/workflows/` | CI, Commitlint, documentatie, versiebeleid, handmatige CIS-integratietest en release |
+
+Er is geen `VERSION`-bestand in de repository: versies komen uit de Git-tags. Het
+officiële distributiearchief bij iedere GitHub Release bevat een gegenereerd `VERSION`
+en alleen de runtimebestanden (geen tests of tooling, zie `.gitattributes`). Zie
+[CONTRIBUTING.md](../CONTRIBUTING.md#versiebeheer).
 
 ### Uitvoering van `bootstrap.sh`
 
-1. **Opties verwerken** zonder root; `--help` en `--version` stoppen hier. Daarna vraagt
-   het script zelf om sudo.
+1. **Opties verwerken** zonder root; `--help` en `--version` stoppen hier. `--version`
+   leest de versie uit de Git-tags (in een checkout) of uit `VERSION` (in het
+   distributiearchief). Daarna vraagt het script zelf om sudo.
 2. **Voorbereiding CIS** (niet bij `--skip-cis`): Ubuntu-versie controleren (nu 20.04,
    22.04 en 24.04), het commando `pro` controleren, zo nodig koppelen aan Ubuntu Pro
    (browser, token of `--pro-token-file`) en om bevestiging vragen (niet bij `--yes`).
@@ -103,7 +109,7 @@ De ontwikkelvolgorde van de issues wijkt hiervan af; zie Epic #6.
 | Besluit | Samenvatting | Eigenaar |
 | --- | --- | --- |
 | B1 | Alleen Ubuntu LTS-versies die aantoonbaar aan alle eisen voldoen; centrale versielijst in Git; voorlopig 22.04 en 24.04 | #7 |
-| B2 | semantic-release zonder commits naar `main`; Git-tags gezaghebbend; GitHub Releases; distributiearchief met `VERSION` | #4, #5 |
+| B2 | semantic-release zonder commits naar `main`; Git-tags gezaghebbend; GitHub Releases; distributiearchief met `VERSION` (gerealiseerd in #4; tagbescherming: #5) | #4, #5 |
 | B3 | Afzonderlijke geautomatiseerde VM-acceptatietestinfrastructuur | #25 |
 | B4 | Eén eigenaar per verantwoordelijkheid (zie hieronder) | alle |
 | B5 | Veilige initiële klokcorrectie zonder onbeveiligde NTP of versoepelde TLS | #18 |

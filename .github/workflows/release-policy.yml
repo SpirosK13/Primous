@@ -1,0 +1,66 @@
+name: Versiebeleid
+
+# Versie- en releasebeleid (issue #4, B2). Draait bij iedere PR naar main, ook
+# wanneer titel of beschrijving wordt gewijzigd, en bij pushes naar main. Bewust
+# zonder path-filter, zodat de check "release-policy" nooit ontbreekt.
+# PR-titel en -beschrijving zijn onbetrouwbare data: alleen leesrechten, geen
+# secrets, en de tekst gaat via omgevingsvariabelen naar bestanden.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-policy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-policy:
+    name: release-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Node-tooling installeren (lockfile)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Geen handmatig versienummer, geen plugins die naar main schrijven
+        run: python3 -I scripts/check_release_policy.py repo
+
+      - name: Tests van het releasebeleid (incl. semantic-release dry-run op een testrepository)
+        # Rechtstreeks (niet via 'node --test'): semantic-release vervangt
+        # process.stdout.write en zou het protocol van de testrunner verstoren.
+        # Bij een mislukte test eindigt node met een exitcode ongelijk aan 0.
+        run: node release/plugin.test.mjs
+
+      - name: Versie-impact en CHANGELOG van de PR
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          # Toegevoegde en gewijzigde paden; het verwijderen van VERSION mag wel.
+          git diff --name-only --diff-filter=d "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changed-files.txt"
+          git diff -U0 "$BASE_SHA...$HEAD_SHA" -- CHANGELOG.md > "$RUNNER_TEMP/changelog.diff"
+          python3 -I scripts/check_release_policy.py pr \
+            --title "$PR_TITLE" \
+            --body-file "$RUNNER_TEMP/pr-body.md" \
+            --changed-files "$RUNNER_TEMP/changed-files.txt" \
+            --changelog-diff "$RUNNER_TEMP/changelog.diff"
