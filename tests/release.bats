@@ -543,6 +543,7 @@ EOF
     grep -qF 'if [ "$ACTOR" != "$OWNER" ]' "$wf"
     grep -qF 'if [ "$GITHUB_REF" != "refs/heads/main" ]' "$wf"
     grep -qF 'args=(recover --tag "$TAG" --sha "$SHA")' "$wf"
+    [ "$(grep -cE '^ +ref: main$' "$wf")" -eq 0 ]
     # alleen de jobs release en herstel mogen schrijven
     [ "$(grep -c '^      contents: write$' "$wf")" -eq 2 ]
 }
