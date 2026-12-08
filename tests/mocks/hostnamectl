@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Nep-'hostnamectl' voor de moduletests (#16). 'set-hostname --static NAAM' schrijft,
+# net als systemd-hostnamed, /etc/hostname (onder MOCK_ROOT, de systeemroot van de
+# zandbak) en zet de actieve hostname ($MOCK_STATE/kernel_hostname). Toestand: hostnamectl_fail.
+printf 'hostnamectl %s\n' "$*" >>"$MOCK_LOG"
+[[ -f "$MOCK_STATE/hostnamectl_fail" ]] && exit 1
+if [[ "${1:-}" == set-hostname && "${2:-}" == --static && $# -eq 3 ]]; then
+    if [[ -z "${MOCK_ROOT:-}" ]]; then
+        echo "nep-hostnamectl: MOCK_ROOT ontbreekt" >&2
+        exit 1
+    fi
+    printf '%s\n' "$3" >"$MOCK_ROOT/etc/hostname"
+    printf '%s\n' "$3" >"$MOCK_STATE/kernel_hostname"
+    exit 0
+fi
+echo "nep-hostnamectl: niet ondersteund: $*" >&2
+exit 1

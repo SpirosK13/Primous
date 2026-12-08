@@ -255,6 +255,80 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   `/var/lib/primous/pending-revalidation` en voert die uit via een systemd-oneshot-dienst;
   die gebruikt dezelfde `validate`-functies en de lock `primous`.
 
+## FQDN en systeemidentiteit (eigenaar #16)
+
+> **Gepland.** Voorbereid op de branch van
+> [#16](https://github.com/SpirosK13/Primous/issues/16) (`feat/issue-16-fqdn`); niet op
+> `main`. De module staat in de keten van `bootstrap.sh` als type `module` met modi `-`:
+> geen volledige of `--audit-only`-run voert haar uit, en `--module fqdn` stopt fail
+> closed zolang de vereiste `cis_baseline` gepland is **(M16i)**. De interfaces van #10,
+> #11 en #14 staan nog niet op deze branch: de module meldt dan `not_implemented` en
+> faalt (fail closed). Binnen de orchestrator bepaalt `core_path` (#7) de doelmap en
+> gaat terminaluitvoer via `say`/`warn`/`error`.
+
+- Module `modules/fqdn.sh` (ID `fqdn`) met hulpprogramma `lib/py/fqdn.py`
+  (`python3 -I`).
+- Configuratie: alleen de bestaande sleutel `fqdn` van #14 (`config_get fqdn`). Vragen
+  bij de eerste uitvoering, weigeren bij `--yes` zonder FQDN en hergebruik bij latere
+  runs zijn van #14 (`decide`) en #7; zonder geldige FQDN stopt `mod_fqdn_preflight`
+  zonder wijzigingen.
+- Validatie (aanvullend op het schema van #14): ASCII, kleine letters, maximaal 253
+  tekens, geen afsluitende punt, minimaal twee labels van 1–63 tekens (`a-z`, `0-9`,
+  `-`, niet aan begin of eind; `--` op positie 3–4 alleen als `xn--`), geen numeriek
+  topniveaudomein, hostname niet `localhost`, en geen domein eindigend op `.localhost`,
+  `.invalid`, `.local` of `.localdomain` **(M16c)**.
+- Identiteit: de statische hostname is het eerste label (Debian-conventie,
+  **(M16a)**); `/etc/hosts` krijgt precies één regel `127.0.1.1<TAB><fqdn> <hostname>`
+  met een markeringsregel ervoor. Bestaande 127.0.1.1-regels worden vervangen (de
+  verdwijnende namen staan in het plan, **(M16d)**); alle andere regels blijven
+  letterlijk behouden. Gebruikt een andere regel (ook `127.0.0.1`) al de gewenste
+  naam, dan weigert de module en wijzigt niets **(M16b)**.
+- Volgorde in `mod_fqdn_apply`: eerst `/etc/hosts` (`backup_register`, `atomic_write`
+  met `fqdn.py verify`), daarna `hostnamectl set-hostname --static <hostname>` (na
+  `backup_register` van `/etc/hostname`); dat zet ook de actieve hostname. De
+  'pretty' hostname en `/etc/machine-id` worden niet aangeraakt; er worden geen externe
+  DNS-records gemaakt.
+- Rapport (#11): kritieke controles `etc_hostname`, `hosts_entry`, `kernel_hostname`,
+  `hostname_f` (`hostname -f` = FQDN) en `local_resolution` (`getent hosts` voor FQDN en
+  hostname geeft `127.0.1.1` met de FQDN als canonieke naam); waarschuwing
+  `cloud_init_preserves_hostname` als cloud-init de hostname kan overschrijven. Sectie
+  `fqdn` met de gewenste waarden en de uitkomst.
+- Driftinterface voor #12 (voorstel, **(M16h)**): `mod_fqdn_drift` leest alleen en
+  drukt per kritieke afwijking `drift<TAB><controle><TAB><detail>` af (exitcode 0 geen
+  drift, 1 drift, 2 niet te bepalen); `mod_fqdn_managed_paths` geeft `/etc/hostname` en
+  `/etc/hosts`. Herstel van drift is een nieuwe `mod_fqdn_apply` (idempotent).
+- Herstel: `backup_restore fqdn` zet de bestanden terug; de actieve hostname volgt pas
+  met `mod_fqdn_post_restore` (zet de actieve hostname gelijk aan het herstelde
+  `/etc/hostname`). Hoe #10 zo'n module-haak na herstel aanroept, is nog niet
+  vastgelegd **(M16e)**.
+- `mod_fqdn_requires` geeft `cis_baseline` (definitieve configuratie na de
+  CIS-baseline), zoals de keten van #7 die fase noemt; daar is ze nog gepland (#8)
+  **(M16g)**.
+- Beslispunten:
+  - **(M16a)** Statische hostname kort (eerste label) of de volledige FQDN in
+    `/etc/hostname`.
+  - **(M16b)** Conflicterende bestaande vermeldingen weigeren (nu) of automatisch
+    opschonen.
+  - **(M16c)** Geweigerde domeinen (`.local` vanwege mDNS, `.localdomain` als
+    Debian-plaatshouder).
+  - **(M16d)** Overige namen op 127.0.1.1 vervangen (nu) of behouden.
+  - **(M16e)** Herstelhaak na `backup_restore` (`mod_<id>_post_restore`) in het contract
+    van #10.
+  - **(M16f)** Beheer van `/etc/hosts` door cloud-init: alleen waarschuwen (nu) of
+    `preserve_hostname` afdwingen.
+  - **(M16g)** `requires` op `cis_baseline`: zolang die fase niet geïntegreerd is,
+    weigert `--module fqdn` (fail closed).
+  - **(M16h)** Vorm van de driftinterface (`mod_<id>_drift`, `mod_<id>_managed_paths`);
+    eigenaar #12 (en #10 voor de registratie).
+  - **(M16i)** Plaats in de keten tot de integratie. Nu: type `module` met modi `-`
+    (niet in een volledige run). Gevolg: een volledige run noemt `fqdn` niet meer als
+    `not_implemented` (wel blijft gelden dat zo'n run nooit als gevalideerd telt).
+    Alternatief: modi `full`; dan faalt iedere volledige run (exitcode 3 in de
+    preflight of 1 bij `apply`) tot #10, #11 en #14 zijn geïntegreerd, tegen de keuze
+    van #7 in (M5).
+  - Gedrag van `hostnamectl` en `hostname -f` per ondersteunde Ubuntu-versie (B1) en na
+    een echte herstart wordt pas op de VM-infrastructuur (#25) geverifieerd.
+
 ## Secrets (eigenaar per secret: #7 Pro-token, #19 wachtwoord, #20 LUKS)
 
 - Secrets nooit in argumenten, omgevingsvariabelen van subprocessen, configuratie, logs of
