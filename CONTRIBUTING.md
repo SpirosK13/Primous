@@ -135,10 +135,12 @@ automatisch (issue [#4](https://github.com/SpirosK13/Primous/issues/4), besluit 
    titels van de commits sinds de vorige tag volgt het releasetype; is dat er, dan
    maakt semantic-release de tag `vX.Y.Z` op exact die commit, de GitHub Release met
    release notes en het distributiearchief `primous-X.Y.Z.tar.gz` (met `VERSION`) plus
-   SHA-256-controlesom.
+   SHA-256-controlesom. Vóór de tag ontstaat, controleert de releaseplugin dat precies
+   die twee bestanden er zijn, dat het archief leesbaar is en `VERSION` de nieuwe versie
+   bevat, en dat de controlesom klopt. Anders volgt geen release.
 
 Er wordt **niets naar `main` geschreven** en er is geen andere credential dan
-`GITHUB_TOKEN` (`contents: write` alleen in de job `release`). Gelijktijdige releases
+`GITHUB_TOKEN` (`contents: write` alleen in de jobs `release` en `herstel`; besluit M2.1). Gelijktijdige releases
 worden voorkomen met `concurrency`; een bestaande tag wordt nooit opnieuw gemaakt.
 
 **Eén releasegrens.** De gate en semantic-release kiezen de vorige release op dezelfde
@@ -198,9 +200,10 @@ run start de workflow *Release* vanzelf opnieuw. De CIS-integratietest draait al
 
 Mislukt na het pushen van de tag het maken van de GitHub Release of het uploaden van
 het archief, dan ziet semantic-release de tag bij een volgende run als bestaande
-release en maakt niets opnieuw. Omdat de herkomst van een tag nog niet betrouwbaar is
-vast te stellen (zie [Tagbescherming en `GITHUB_TOKEN`](#tagbescherming-en-github_token)),
-herstelt de workflow zo'n release niet zelf. De werkwijze is:
+release en maakt niets opnieuw. De herkomst van een tag of release is niet onafhankelijk
+vast te stellen (besluiten M2.2 en M4, zie [Tagbescherming en
+`GITHUB_TOKEN`](#tagbescherming-en-github_token)). Daarom herstelt de workflow zo'n release
+niet zelf. De werkwijze is:
 
 1. **Automatisch blokkeren.** Vóór iedere publicatie controleert
    [`release/recover.mjs`](release/recover.mjs) `check` de vorige release-tag. De job
@@ -208,7 +211,10 @@ herstelt de workflow zo'n release niet zelf. De werkwijze is:
    een concept of ontbrekende assets), als een asset niet volledig is geüpload of dubbel
    voorkomt, of als een aanwezige asset afwijkt van het reproduceerbaar herbouwde archief
    van de tag. Het rapport in de samenvatting noemt tag, commit, ontbrekende assets en de
-   releasevoorwaarden van de getagde commit. Handmatige releases van vóór de
+   releasevoorwaarden van de getagde commit. Een complete release met correcte assets
+   doorstaat deze basisvalidatie zonder historische toets (besluit M3). Dat bewijst niet
+   dat het releasemechanisme hem heeft gemaakt (zie
+   [SECURITY.md](SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos)). Handmatige releases van vóór de
    automatisering (tot en met `manual_releases_until` in
    [`release/policy.json`](release/policy.json), nu `0.1.0`) worden overgeslagen en nooit
    aangepast.
@@ -234,8 +240,10 @@ herstelt de workflow zo'n release niet zelf. De werkwijze is:
    melding) via de release-pagina en start het herstel opnieuw. Een afwijkende, volledig
    geüploade asset wordt nooit automatisch vervangen: onderzoek die handmatig.
 
-Volledig automatisch herstel volgt pas wanneer de herkomst van tags betrouwbaar is vast
-te stellen.
+Automatisch herstel is bewust niet voorzien (besluit M3): herstel blijft een handmatige
+stap met toestemming van de maintainer. Raakt een publicatie ondanks de controle vooraf
+onvolledig (bijvoorbeeld een mislukte upload, waarna de release als concept blijft staan),
+dan blokkeert de volgende run en volgt deze procedure.
 
 ### Dry-run
 
@@ -255,7 +263,8 @@ controleert ze onder **Settings** van de repository.
 | Merge-methode | Settings → General → Pull Requests | alleen *Allow squash merging*, standaardcommitbericht met de PR-titel als titel |
 | Branches opruimen | Settings → General → Pull Requests | *Automatically delete head branches* aan |
 | Ruleset `main` | Settings → Rules → Rulesets | PR verplicht, alleen squash, lineaire historie, geen verwijdering of force push, verplichte checks (zie hieronder), geen bypass |
-| Ruleset `tags` | Settings → Rules → Rulesets | `refs/tags/v*`: geen verwijdering, wijziging of force push; het aanmaken van tags beperken tot het releasemechanisme volgt in issue #5 (zie [Tagbescherming](#tagbescherming-en-github_token)) |
+| Ruleset `tags` | Settings → Rules → Rulesets | `refs/tags/v*`: geen verwijdering, wijziging of force push, geen bypass; aanmaken bewust niet beperkt (besluit M2.2, zie [Tagbescherming](#tagbescherming-en-github_token)) |
+| Immutable releases | Settings → General → Releases | uit (besluit M4) |
 | Environment `ubuntu-pro` | Settings → Environments | *Deployment branches and tags*: alleen `main`; secret `PRO_TOKEN` staat hier en **niet** als repository-secret |
 | Private vulnerability reporting | Settings → Security | ingeschakeld (zie [SECURITY.md](SECURITY.md)) |
 
@@ -276,12 +285,19 @@ branch krijgt het token dan niet, ook niet als hij de `if`-controle weglaat. Ins
 
 ### Tagbescherming en `GITHUB_TOKEN`
 
-Issue #4 levert het releasemechanisme; het afdwingen dat alleen dat mechanisme
-`v*`-tags mag aanmaken (*Restrict creations*) is issue
-[#5](https://github.com/SpirosK13/Primous/issues/5). De huidige Ruleset `tags` beperkt het
-aanmaken nog niet. Of *Restrict creations* samengaat met uitsluitend `GITHUB_TOKEN`
-(besluit B2) is nog niet aangetoond; zie de rapportage in PR #29. De beveiliging wordt
-niet versoepeld zonder besluit van de maintainer.
+De Ruleset `tags` beschermt bestaande `v*`-tags tegen wijzigen, verwijderen en force push,
+zonder bypass. Het **aanmaken** van tags is bewust niet beperkt (besluit M2.2). *Restrict
+creations* zou ook de release blokkeren: met uitsluitend `GITHUB_TOKEN` (besluit M2.1)
+bestaat in deze repository geen bypass die alleen het releasemechanisme doorlaat. Dat is
+aangetoond in het onderzoek van issue [#5](https://github.com/SpirosK13/Primous/issues/5)
+(PR [#30](https://github.com/SpirosK13/Primous/pull/30)).
+
+Gebruikers met schrijfrechten en workflows met `contents: write` kunnen dus een releasetag
+maken. De maintainer heeft dat risico geaccepteerd. Maak daarom nooit handmatig een
+`v*`-tag. Een vervolgrelease controleert de vorige release (zie
+[Herstel](#herstel-van-een-onvolledige-release)). Zie
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#releasebeveiliging-b2-besluiten-m1m4) en
+[SECURITY.md](SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos).
 
 ### Verplichte statuschecks voor `main`
 
