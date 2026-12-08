@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Nep-'dpkg' voor de unittests. Toestand: dpkg_audit (inhoud = uitvoer van --audit).
+printf 'dpkg %s\n' "$*" >>"$MOCK_LOG"
+if [[ "${1:-}" == "--audit" ]]; then
+    [[ -f "$MOCK_STATE/dpkg_audit" ]] && cat "$MOCK_STATE/dpkg_audit"
+    exit 0
+fi
+echo "nep-dpkg: onbekend: $*" >&2
+exit 64
