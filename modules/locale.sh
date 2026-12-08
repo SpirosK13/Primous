@@ -29,12 +29,31 @@ _locale_log() {
         fi
         return 0
     fi
+    # Binnen de orchestrator (#7, lib/core.sh): terminaluitvoer via say/warn/error.
+    if declare -F say >/dev/null && declare -F warn >/dev/null && declare -F error >/dev/null; then
+        if [[ "$level" == INFO ]]; then
+            say "$msg"
+        elif [[ "$level" == WARN ]]; then
+            warn "$msg"
+        else
+            error "$msg"
+        fi
+        return 0
+    fi
     # Terugval tot de integratie met #11: contractformaat naar stderr.
     printf '%s %s [locale] %s\n' "$(LC_ALL=C TZ=UTC date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$msg" >&2
 }
 
-# Doelmap: / of (alleen voor tests, nooit als root) PRIMOUS_TEST_ROOT.
+# Doelmap. Binnen de orchestrator via core_path van #7 (die de testcontext al
+# heeft gevalideerd); daarbuiten / of (alleen voor tests, nooit als root)
+# PRIMOUS_TEST_ROOT.
 _locale_root() {
+    local sysroot
+    if declare -F core_path >/dev/null; then
+        sysroot="$(core_path "")" || return
+        printf '%s' "${sysroot:-/}"
+        return 0
+    fi
     if [[ -z "${PRIMOUS_TEST_ROOT:-}" ]]; then
         printf '/'
         return 0

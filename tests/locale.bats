@@ -467,6 +467,14 @@ JAVA_HOME=$HOME/jdk' ]
     [[ "$output" == *"PRIMOUS_TEST_ROOT"* ]]
 }
 
+@test "orchestrator: core_path (#7) bepaalt de doelmap, niet PRIMOUS_TEST_ROOT" {
+    MODULE_ENV=(PRIMOUS_TEST_ROOT=/bestaat/niet DOUBLE_CORE_ROOT="$TR")
+    run_module mod_locale_apply
+    echo "$output"
+    [ "$status" -eq 0 ]
+    grep -qxF 'LC_TIME=nl_NL.UTF-8' "$TR/etc/default/locale"
+}
+
 # --- locale-onafhankelijkheid -----------------------------------------------
 
 @test "technische uitvoer is locale- en tijdzone-onafhankelijk" {

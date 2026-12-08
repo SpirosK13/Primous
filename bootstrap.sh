@@ -45,6 +45,9 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # MODI    full     volledige keten (standaard)
 #         audit    --audit-only (diagnostisch)
 #         altijd   afrondingshook, ook bij --module
+#         -        geen ketenrun: module aanwezig maar nog niet geïntegreerd; alleen
+#                  --module ID (fail closed via requires/preflight). Zie INTERFACES.md
+#                  (M15i/M16i): bij integratie wordt dit 'full'.
 readonly CHAIN=(
     "config        gepland #14 full"
     "preflight     module  #7  full,audit"
@@ -55,7 +58,7 @@ readonly CHAIN=(
     "usg           module  #8  full,audit"
     "cis           module  #8  full"
     "cis_baseline  gepland #8  full"
-    "locale        gepland #15 full"
+    "locale        module  #15 -"
     "fqdn          gepland #16 full"
     "dns           gepland #17 full"
     "nts           gepland #18 full"

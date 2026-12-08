@@ -249,9 +249,12 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 
 > **Gepland.** Voorbereid op de branch van
 > [#15](https://github.com/SpirosK13/Primous/issues/15) (`feat/issue-15-locale`); niet op
-> `main` en nog niet aangeroepen door `bootstrap.sh` (integratie in de keten: #7). De
-> interfaces van #10, #11 en #14 staan nog niet op deze branch: de module meldt dan
-> `not_implemented` en faalt (fail closed).
+> `main`. De module staat in de keten van `bootstrap.sh` als type `module` met modi `-`:
+> geen volledige of `--audit-only`-run voert haar uit, en `--module locale` stopt fail
+> closed zolang de vereiste `cis_baseline` gepland is **(M15i)**. De interfaces van #10,
+> #11 en #14 staan nog niet op deze branch: de module meldt dan `not_implemented` en
+> faalt (fail closed). Binnen de orchestrator bepaalt `core_path` (#7) de doelmap en
+> gaat terminaluitvoer via `say`/`warn`/`error`.
 
 - Module `modules/locale.sh` (ID `locale`) met hulpprogramma `lib/py/regional.py`
   (`python3 -I`). Systeembestanden worden als data gelezen, nooit met `source`.
@@ -320,6 +323,12 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
     gewijzigd.
   - **(M15h)** Gedrag van `locale-gen`, console-setup en de initramfs per ondersteunde
     Ubuntu-versie (B1) wordt pas op de VM-infrastructuur (#25) geverifieerd.
+  - **(M15i)** Plaats in de keten tot de integratie. Nu: type `module` met modi `-`
+    (niet in een volledige run). Gevolg: een volledige run noemt `locale` niet meer als
+    `not_implemented` (wel blijft gelden dat zo'n run nooit als gevalideerd telt).
+    Alternatief: modi `full`; dan faalt iedere volledige run (exitcode 3 in de
+    preflight of 1 bij `apply`) tot #10, #11 en #14 zijn geïntegreerd, tegen de keuze
+    van #7 in (M5).
 
 ## Validatie en eindstatus (eigenaar #23; herstart #24)
 

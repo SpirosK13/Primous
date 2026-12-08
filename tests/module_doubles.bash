@@ -10,6 +10,11 @@
 # Omgeving: CONFIG_TSV (sleutel<TAB>waarde), BACKUP_DIR, MOCK_LOG.
 # DOUBLE_NO_CONFIG=1 of DOUBLE_NO_BACKUP=1 laat de betreffende interface weg.
 
+# DOUBLE_CORE_ROOT gezet: core_path zoals lib/core.sh van #7 (systeemroot als voorvoegsel).
+if [[ -n "${DOUBLE_CORE_ROOT:-}" ]]; then
+    core_path() { printf '%s%s\n' "$DOUBLE_CORE_ROOT" "$1"; }
+fi
+
 if [[ "${DOUBLE_NO_CONFIG:-0}" != 1 ]]; then
     config_get() {
         local key="$1" var="$2" k v
