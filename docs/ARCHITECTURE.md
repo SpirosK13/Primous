@@ -188,7 +188,8 @@ geautoriseerde proces:
 #### Detectieve controles
 
 - Vóór iedere volgende publicatie controleert `release/recover.mjs check` de vorige
-  release:
+  release (de hoogste `vX.Y.Z` in de historie van de te publiceren commit; andere tags
+  niet):
   - geldige tag;
   - tag resolveert naar een commit;
   - beide assets aanwezig, volledig geüpload en niet dubbel;

@@ -70,7 +70,9 @@ De maintainer heeft de volgende restrisico's expliciet geaccepteerd (M2.2, M3 en
    uitsluitend `GITHUB_TOKEN` kan dat in deze repository niet: dat is een aangetoonde
    platformbeperking.
 3. Een ongeautoriseerde release kan beschikbaar blijven totdat een volgende
-   releasecontrole een detecteerbare afwijking vaststelt.
+   releasecontrole een detecteerbare afwijking vaststelt. Die controle betreft alleen de
+   vorige release: de hoogste `vX.Y.Z` in de historie van de te publiceren commit. Een tag
+   met een lagere versie of op een commit buiten die historie wordt niet gecontroleerd.
 4. Een complete en reproduceerbare ongeautoriseerde release kan de basisvalidatie
    doorstaan.
 5. Er is geen onafhankelijke cryptografische validatie van de releaseherkomst.

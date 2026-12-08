@@ -294,8 +294,8 @@ aangetoond in het onderzoek van issue [#5](https://github.com/SpirosK13/Primous/
 
 Gebruikers met schrijfrechten en workflows met `contents: write` kunnen dus een releasetag
 maken. De maintainer heeft dat risico geaccepteerd. Maak daarom nooit handmatig een
-`v*`-tag. Een vervolgrelease controleert de vorige release (zie
-[Herstel](#herstel-van-een-onvolledige-release)). Zie
+`v*`-tag. Een vervolgrelease controleert alleen de vorige release, de hoogste tag in de
+historie (zie [Herstel](#herstel-van-een-onvolledige-release)). Zie
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#releasebeveiliging-b2-besluiten-m1m4) en
 [SECURITY.md](SECURITY.md#releasebeveiliging-en-geaccepteerde-restrisicos).
 
