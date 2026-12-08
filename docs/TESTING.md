@@ -143,3 +143,27 @@ herstarten en het dagelijkse werk controleren.
   als voorwaarde voor een release.
 - **Moduletests**: elk functioneel issue van Epic [#6](https://github.com/SpirosK13/Primous/issues/6)
   levert eigen positieve en negatieve tests.
+
+### NTS en veilige initialisatie (#18, voorbereidend)
+
+Op de branch van [#18](https://github.com/SpirosK13/Primous/issues/18), niet op `main`:
+
+- `tests/nts.bats` (draait in de check `bats`): modulecontract, preflight, fail closed
+  zonder integratie of zonder bruikbare provider, chrony met alleen NTS-bronnen en
+  uitgeschakelde timesyncd, herstel na mislukte herstart, ontbrekende chrony,
+  synchronisatie (geslaagd na enkele pogingen, onvoldoende bronnen, timeout niet
+  vastgesteld), validatie (actieve timesyncd, onveilige configuratie) en de veilige
+  initialisatie (klok niet aannemelijk met `--yes`, interactieve correctie als `manual`,
+  niet-aannemelijke invoer, ontbrekende interfaces van #17/#21, mislukte DNS-modus,
+  volledige volgorde met hervalidatie). Draait met `PRIMOUS_TEST_ROOT`: systeemcommando's
+  alleen uit `$PRIMOUS_TEST_ROOT/bin` (testdoubles uit `tests/fixtures/nts/bin/`) en de
+  klok wordt nooit echt gezet.
+- `tests/py/test_nts_policy.py` (aangeroepen vanuit `tests/nts.bats`): providerdata,
+  synchronisatie met `policy/network/nts.json`, chrony-generator en weigering van iedere
+  verzwakking, klokaannemelijkheid (ondergrenzen, maximale offline periode) en de
+  beoordeling van `chronyc -c`-uitvoer (gesynchroniseerd, te weinig bronnen, één
+  provider, geen NTS, NAK zonder cookies, ongeautoriseerde bron, offset, afstand, leap).
+- **Nog te testen op VM #25** per ondersteunde versie: echte NTS-synchronisatie per
+  provider, CSV-formaat van `chronyc -c`, blokkade van TCP 4460 en UDP 123, verkeerde
+  certificaatnaam (eigen NTS-KE-server), klok ±1 dag, ±30 dagen en ±1 jaar, RTC vóór en
+  na synchronisatie en na herstart, en het effect van `usg fix` op chrony en timesyncd.

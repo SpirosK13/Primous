@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "owner": "#18",
+  "reference_date": "2026-12-08",
+  "description": "Goedgekeurde NTS-providers (B5) als data. evidence: verified = rechtstreeks getest (VM #25) of rechtstreeks bij de provider bevestigd; official = officiele bron, nog niet rechtstreeks gecontroleerd; unconfirmed = aanname of nog te testen. Een provider wordt pas gebruikt als iedere verplichte eigenschap value true met evidence verified heeft, alle bronnen verified zijn en er geen open beslispunten zijn. Zie docs/NTS.md.",
+  "clock": {
+    "release_floor": "2026-12-08T00:00:00Z",
+    "max_offline_days": 400,
+    "decision": "M-NTS3"
+  },
+  "sync": {
+    "max_offset_ms": 100,
+    "max_root_distance_ms": 500,
+    "min_providers": 2,
+    "retries": 2,
+    "retry_pause_seconds": 30,
+    "poll_interval_seconds": 5,
+    "decision": "M-NTS4"
+  },
+  "providers": [
+    {
+      "id": "timenl",
+      "name": "TimeNL (SIDN Labs)",
+      "jurisdiction": "NL",
+      "sources": [
+        { "host": "ntppool1.time.nl", "evidence": "official", "source": "https://time.nl/index_en.html (GitHub SIDN/TimeNL, commit d523aaa)" },
+        { "host": "ntppool2.time.nl", "evidence": "official", "source": "https://time.nl/index_en.html (GitHub SIDN/TimeNL, commit d523aaa)" }
+      ],
+      "properties": {
+        "nts": { "value": true, "evidence": "official", "source": "TimeNL: ntppool1/2 ondersteunen NTS (RFC 8915)" },
+        "certificate": { "value": null, "evidence": "unconfirmed", "source": "CA en looptijd NOG TE TESTEN op VM #25" },
+        "chrony_compatible": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN per Ubuntu-versie op VM #25" },
+        "privacy": { "value": true, "evidence": "official", "source": "TimeNL bewaart geen IP-adressen" },
+        "european_jurisdiction": { "value": true, "evidence": "official", "source": "SIDN, Nederland (EU)" }
+      },
+      "open_decisions": [],
+      "notes": [
+        "TimeNL kan IP-adressen zonder aankondiging wijzigen; alleen namen configureren.",
+        "Alternatief ntppool3/4.time.nl (satellietonafhankelijk) is beslispunt M-NTS6."
+      ]
+    },
+    {
+      "id": "netnod",
+      "name": "Netnod",
+      "jurisdiction": "SE",
+      "sources": [
+        { "host": "sth1.nts.netnod.se", "evidence": "official", "source": "https://www.netnod.se/nts/network-time-security" },
+        { "host": "gbg1.nts.netnod.se", "evidence": "official", "source": "https://www.netnod.se/nts/network-time-security" }
+      ],
+      "properties": {
+        "nts": { "value": true, "evidence": "official", "source": "https://www.netnod.se/nts/network-time-security" },
+        "certificate": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN op VM #25" },
+        "chrony_compatible": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN; NTS-KE geeft een andere NTP-servernaam terug (bijv. sth1-ts.nts.netnod.se)" },
+        "privacy": { "value": null, "evidence": "unconfirmed", "source": "Alleen algemeen privacybeleid, geen NTS-specifiek beleid (M-NTS2)" },
+        "european_jurisdiction": { "value": true, "evidence": "official", "source": "Netnod, Zweden (EU)" }
+      },
+      "open_decisions": ["M-NTS2"],
+      "notes": []
+    },
+    {
+      "id": "ptb",
+      "name": "PTB",
+      "jurisdiction": "DE",
+      "sources": [
+        { "host": "ptbtime1.ptb.de", "evidence": "official", "source": "https://zeit.ptb.de/files/Zeitserver_der_PTB_v1.0.pdf" },
+        { "host": "ptbtime2.ptb.de", "evidence": "official", "source": "https://zeit.ptb.de/files/Zeitserver_der_PTB_v1.0.pdf" }
+      ],
+      "properties": {
+        "nts": { "value": true, "evidence": "official", "source": "https://zeit.ptb.de/files/ptb-ntp-services.json" },
+        "certificate": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN op VM #25" },
+        "chrony_compatible": { "value": null, "evidence": "unconfirmed", "source": "NOG TE TESTEN per Ubuntu-versie op VM #25" },
+        "privacy": { "value": null, "evidence": "unconfirmed", "source": "Geen privacyverklaring voor de tijdservers gevonden (M-NTS2)" },
+        "european_jurisdiction": { "value": true, "evidence": "official", "source": "Physikalisch-Technische Bundesanstalt, Duitsland (EU)" }
+      },
+      "open_decisions": ["M-NTS2"],
+      "notes": [
+        "Toewijzing van ptbtime1..4 aan de locaties Braunschweig en Berlijn is nog te testen (M-NTS6)."
+      ]
+    }
+  ]
+}

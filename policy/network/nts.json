@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "module": "nts",
+  "destinations": [
+    {
+      "purpose": "NTS-KE TimeNL (SIDN Labs)",
+      "protocol": "tcp",
+      "port": 4460,
+      "hosts": [
+        "ntppool1.time.nl",
+        "ntppool2.time.nl"
+      ],
+      "dynamic": true
+    },
+    {
+      "purpose": "NTP met NTS TimeNL (SIDN Labs)",
+      "protocol": "udp",
+      "port": 123,
+      "hosts": [
+        "ntppool1.time.nl",
+        "ntppool2.time.nl"
+      ],
+      "dynamic": true
+    },
+    {
+      "purpose": "NTS-KE Netnod",
+      "protocol": "tcp",
+      "port": 4460,
+      "hosts": [
+        "sth1.nts.netnod.se",
+        "gbg1.nts.netnod.se"
+      ],
+      "dynamic": true
+    },
+    {
+      "purpose": "NTP met NTS Netnod",
+      "protocol": "udp",
+      "port": 123,
+      "hosts": [
+        "sth1.nts.netnod.se",
+        "gbg1.nts.netnod.se"
+      ],
+      "dynamic": true
+    },
+    {
+      "purpose": "NTS-KE PTB",
+      "protocol": "tcp",
+      "port": 4460,
+      "hosts": [
+        "ptbtime1.ptb.de",
+        "ptbtime2.ptb.de"
+      ],
+      "dynamic": true
+    },
+    {
+      "purpose": "NTP met NTS PTB",
+      "protocol": "udp",
+      "port": 123,
+      "hosts": [
+        "ptbtime1.ptb.de",
+        "ptbtime2.ptb.de"
+      ],
+      "dynamic": true
+    }
+  ]
+}

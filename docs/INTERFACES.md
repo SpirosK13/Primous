@@ -170,6 +170,33 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 - Grenswaarden en timeouts staan onder `limits` en `timeouts`; de waarden komen van de
   eigenaar-issues (#7, #17, #18, #23).
 
+## NTS en veilige initialisatie (eigenaar #18)
+
+> **Status:** voorbereid op de branch van [#18](https://github.com/SpirosK13/Primous/issues/18);
+> niet beschikbaar op `main`. Ontwerp en beslispunten: [NTS.md](NTS.md).
+
+- **Verfijning (B5):** de geïntegreerde veilige initialisatie is geen module maar een
+  bibliotheekfunctie die de orchestrator (#7) in de fase "minimale veilige
+  netwerkvoorbereiding" aanroept: `secure_init_run` in `lib/secure_init.sh` (vereist
+  `lib/nts.sh`). Zo roepen modules elkaar niet aan, terwijl #18 eigenaar blijft van de
+  volgorde. 0 alleen na vastgestelde NTS-synchronisatie en hervalidatie; anders 1
+  (kritiek, de run stopt).
+- Initiële interfaces die `secure_init_run` gebruikt:
+
+  | Functie | Eigenaar | Contract |
+  | --- | --- | --- |
+  | `dns_initial_apply`, `dns_initial_validate` | #17 | Initiële DNS-modus en validatie (zie de sectie DNS op de branch van #17) |
+  | `apt_initial_apply`, `apt_initial_validate` | #21 | **Voorstel:** initieel pakketvertrouwen (HTTPS, `Signed-By`, `Check-Date` aan) en validatie; niet-nul bij iedere fout |
+  | `apt_trusted_install PAKKET...` | #21 | **Voorstel:** installatie uitsluitend via de vertrouwde route |
+
+  Ontbreekt een functie, dan meldt `secure_init_run` `not_implemented` en stopt.
+- `lib/nts.sh`: `nts_clock_plausible`, `nts_manual_clock_correction` (alleen interactief,
+  nooit bij `--yes`), `nts_chrony_apply`, `nts_wait_sync`, `nts_validate`.
+- Klokvertrouwen: alleen #18 roept `report.py clock` aan (`manual` na handmatige
+  correctie, `nts` na vastgestelde synchronisatie). Andere modules (bijv. #15 voor de RTC)
+  lezen het klokvertrouwen uit het rapport en schrijven nooit onbevestigde tijd naar de
+  RTC.
+
 ## Netwerkbestemmingen en firewall-allowlist (eigenaar allowlist: #9)
 
 - Iedere module die uitgaand verkeer nodig heeft, levert `policy/network/<module>.json`:
