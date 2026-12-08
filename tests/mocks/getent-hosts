@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Nep-'getent' voor de moduletests (#16): alleen 'getent hosts NAAM', opgelost uit
-# /etc/hosts onder PRIMOUS_TEST_ROOT (zoals nsswitch 'files'). Exitcode 2 als de naam
-# niet voorkomt.
+# /etc/hosts onder MOCK_ROOT (zoals nsswitch 'files'). Exitcode 2 als de naam niet
+# voorkomt. Heet 'getent-hosts' zodat de bootstraptests (#7) de echte getent houden;
+# tests/module_helper.bash installeert hem in de zandbak als 'getent'.
 printf 'getent %s\n' "$*" >>"$MOCK_LOG"
 if [[ "${1:-}" != hosts || $# -ne 2 ]]; then
     echo "nep-getent: niet ondersteund: $*" >&2
@@ -16,5 +17,5 @@ while read -r -a fields; do
             exit 0
         fi
     done
-done <"$PRIMOUS_TEST_ROOT/etc/hosts"
+done <"$MOCK_ROOT/etc/hosts"
 exit 2

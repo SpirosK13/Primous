@@ -14,7 +14,7 @@
 # (setpriv) in een zandbak onder /tmp; in CI (gewone gebruiker) direct.
 
 setup_module_sandbox() {
-    local module="$1" helper="$2" tool mock
+    local module="$1" helper="$2" tool mock name
     umask 022
     REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
     if ((EUID == 0)); then
@@ -39,8 +39,11 @@ setup_module_sandbox() {
         ln -s "$(PATH=/usr/local/bin:/usr/bin:/bin command -v "$tool")" "$BIN/$tool"
     done
     for mock in "$REPO"/tests/mocks/*; do
-        cp "$mock" "$BIN/"
-        chmod 0755 "$BIN/${mock##*/}"
+        name="${mock##*/}"
+        # getent-hosts heet getent alleen in de zandbak (zie de kop van die mock).
+        [[ "$name" == getent-hosts ]] && name=getent
+        cp "$mock" "$BIN/$name"
+        chmod 0755 "$BIN/$name"
     done
     MOCK_LOG="$SB/calls.log"
     MOCK_STATE="$SB/state"
@@ -82,7 +85,7 @@ run_module() {
     sandbox_ready
     # shellcheck disable=SC2016  # het script wordt bewust in de subshell geëxpandeerd
     run "${RUN_OPTS[@]}" "${RUN_AS[@]}" /usr/bin/env -i PATH="$BIN" HOME="$SB" TMPDIR="$SB/tmp" \
-        PRIMOUS_ROOT="$INST" PRIMOUS_TEST_ROOT="$TR" PRIMOUS_RUN_ID="20261208T000000Z-0badc0de" \
+        PRIMOUS_ROOT="$INST" PRIMOUS_TEST_ROOT="$TR" MOCK_ROOT="$TR" PRIMOUS_RUN_ID="20261208T000000Z-0badc0de" \
         MOCK_LOG="$MOCK_LOG" MOCK_STATE="$MOCK_STATE" REPORT_LOG="$REPORT_LOG" \
         CONFIG_TSV="$CONFIG_TSV" BACKUP_DIR="$BACKUP_DIR" "${MODULE_ENV[@]}" \
         "$BIN/bash" -c 'set -euo pipefail; source "$1"; source "$2"; shift 2; "$@"' _ \

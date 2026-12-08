@@ -259,9 +259,12 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
 
 > **Gepland.** Voorbereid op de branch van
 > [#16](https://github.com/SpirosK13/Primous/issues/16) (`feat/issue-16-fqdn`); niet op
-> `main` en nog niet aangeroepen door `bootstrap.sh` (integratie in de keten: #7). De
-> interfaces van #10, #11 en #14 staan nog niet op deze branch: de module meldt dan
-> `not_implemented` en faalt (fail closed).
+> `main`. De module staat in de keten van `bootstrap.sh` als type `module` met modi `-`:
+> geen volledige of `--audit-only`-run voert haar uit, en `--module fqdn` stopt fail
+> closed zolang de vereiste `cis_baseline` gepland is **(M16i)**. De interfaces van #10,
+> #11 en #14 staan nog niet op deze branch: de module meldt dan `not_implemented` en
+> faalt (fail closed). Binnen de orchestrator bepaalt `core_path` (#7) de doelmap en
+> gaat terminaluitvoer via `say`/`warn`/`error`.
 
 - Module `modules/fqdn.sh` (ID `fqdn`) met hulpprogramma `lib/py/fqdn.py`
   (`python3 -I`).
@@ -317,6 +320,12 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
     weigert `--module fqdn` (fail closed).
   - **(M16h)** Vorm van de driftinterface (`mod_<id>_drift`, `mod_<id>_managed_paths`);
     eigenaar #12 (en #10 voor de registratie).
+  - **(M16i)** Plaats in de keten tot de integratie. Nu: type `module` met modi `-`
+    (niet in een volledige run). Gevolg: een volledige run noemt `fqdn` niet meer als
+    `not_implemented` (wel blijft gelden dat zo'n run nooit als gevalideerd telt).
+    Alternatief: modi `full`; dan faalt iedere volledige run (exitcode 3 in de
+    preflight of 1 bij `apply`) tot #10, #11 en #14 zijn geïntegreerd, tegen de keuze
+    van #7 in (M5).
   - Gedrag van `hostnamectl` en `hostname -f` per ondersteunde Ubuntu-versie (B1) en na
     een echte herstart wordt pas op de VM-infrastructuur (#25) geverifieerd.
 

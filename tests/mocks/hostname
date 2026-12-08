@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Nep-'hostname' voor de moduletests (#16). Zonder argumenten: de actieve hostname
-# ($MOCK_STATE/kernel_hostname). Met -f: zoals glibc via /etc/hosts (onder
-# PRIMOUS_TEST_ROOT) de eerste regel met de hostname, en daarvan de eerste naam.
+# ($MOCK_STATE/kernel_hostname). Met -f: zoals glibc via /etc/hosts (onder MOCK_ROOT,
+# de systeemroot van de zandbak) de eerste regel met de hostname, en daarvan de eerste
+# naam.
 printf 'hostname %s\n' "$*" >>"$MOCK_LOG"
 name="$(cat "$MOCK_STATE/kernel_hostname" 2>/dev/null || true)"
 if [[ $# -eq 0 ]]; then
@@ -18,7 +19,7 @@ if [[ "$1" == -f && $# -eq 1 ]]; then
                 exit 0
             fi
         done
-    done <"$PRIMOUS_TEST_ROOT/etc/hosts"
+    done <"$MOCK_ROOT/etc/hosts"
     echo "hostname: Name or service not known" >&2
     exit 1
 fi

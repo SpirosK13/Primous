@@ -377,6 +377,15 @@ ff02::1 ip6-allnodes
     [[ "$output" == *"PRIMOUS_TEST_ROOT"* ]]
 }
 
+@test "orchestrator: core_path (#7) bepaalt de doelmap, niet PRIMOUS_TEST_ROOT" {
+    MODULE_ENV=(PRIMOUS_TEST_ROOT=/bestaat/niet DOUBLE_CORE_ROOT="$TR")
+    run_module mod_fqdn_apply
+    echo "$output"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$TR/etc/hostname")" = "ws01" ]
+    grep -qxF "$(printf '127.0.1.1\tws01.example.org ws01')" "$TR/etc/hosts"
+}
+
 @test "technische uitvoer is locale- en tijdzone-onafhankelijk" {
     RUN_OPTS=(--separate-stderr)
     run_module mod_fqdn_plan
