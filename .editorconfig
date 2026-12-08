@@ -16,3 +16,5 @@ indent_size = 2
 indent_style = space
 indent_size = 4
 switch_case_indent = true
+
+# Negatieve test docs-check (issue #3); deze wijziging wordt niet gemerged.
