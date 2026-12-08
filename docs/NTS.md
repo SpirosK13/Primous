@@ -97,7 +97,9 @@ wachten fail closed. Voorstel: 120 s, met `sync.retries` (2) herhalingen na
 ## Veilige initialisatie (B5)
 
 `secure_init_run` (`lib/secure_init.sh`) is de integratie van klok, DNS, pakketvertrouwen
-en NTS in de fase "minimale veilige netwerkvoorbereiding" van #7. Geen enkele stap
+en NTS in de fase "minimale veilige netwerkvoorbereiding" van #7. Die fase is de module
+`netprep` (`modules/netprep.sh`): `mod_netprep_apply` roept `secure_init_run` aan en
+`mod_netprep_validate` hervalideert DNS, pakketvertrouwen en NTS. Geen enkele stap
 verzwakt validatie; iedere stap faalt gesloten:
 
 1. **Klokaannemelijkheid.** Niet aannemelijk: bij `--yes` of zonder terminal stop

@@ -148,8 +148,8 @@ herstarten en het dagelijkse werk controleren.
 
 Op de branch van [#18](https://github.com/SpirosK13/Primous/issues/18), niet op `main`:
 
-- `tests/nts.bats` (draait in de check `bats`): modulecontract, preflight, fail closed
-  zonder integratie of zonder bruikbare provider, chrony met alleen NTS-bronnen en
+- `tests/nts.bats` (draait in de check `bats`): modulecontract van `nts` en `netprep`,
+  preflight, fail closed zonder integratie of zonder bruikbare provider, chrony met alleen NTS-bronnen en
   uitgeschakelde timesyncd, herstel na mislukte herstart, ontbrekende chrony,
   synchronisatie (geslaagd na enkele pogingen, onvoldoende bronnen, timeout niet
   vastgesteld), validatie (actieve timesyncd, onveilige configuratie) en de veilige

@@ -175,12 +175,14 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
 > **Status:** voorbereid op de branch van [#18](https://github.com/SpirosK13/Primous/issues/18);
 > niet beschikbaar op `main`. Ontwerp en beslispunten: [NTS.md](NTS.md).
 
-- **Verfijning (B5):** de geïntegreerde veilige initialisatie is geen module maar een
-  bibliotheekfunctie die de orchestrator (#7) in de fase "minimale veilige
-  netwerkvoorbereiding" aanroept: `secure_init_run` in `lib/secure_init.sh` (vereist
-  `lib/nts.sh`). Zo roepen modules elkaar niet aan, terwijl #18 eigenaar blijft van de
-  volgorde. 0 alleen na vastgestelde NTS-synchronisatie en hervalidatie; anders 1
-  (kritiek, de run stopt).
+- **Verfijning (B5):** de fase "minimale veilige netwerkvoorbereiding" is de module
+  `netprep` (`modules/netprep.sh`, eigenaar #18; het keten-ID `netprep` volgt de keten van
+  #7). `mod_netprep_apply` roept `secure_init_run` in `lib/secure_init.sh` aan (vereist
+  `lib/nts.sh`). De initiële modi van #17 en #21 worden als **bibliotheekfuncties**
+  gebruikt, niet via hun modules; zo roepen modules elkaar niet aan, terwijl #18 eigenaar
+  blijft van de volgorde. `secure_init_run` geeft 0 alleen na vastgestelde
+  NTS-synchronisatie en hervalidatie; anders 1 (kritiek, de run stopt).
+- Module `nts` (`modules/nts.sh`) is de definitieve NTS-configuratie na de CIS-baseline.
 - Initiële interfaces die `secure_init_run` gebruikt:
 
   | Functie | Eigenaar | Contract |

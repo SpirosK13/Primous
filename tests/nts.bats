@@ -337,9 +337,49 @@ chrony_conf() {
     grep -q $'^clock\t--trust\tnts' "$PRIMOUS_TEST_ROOT/report.log"
 }
 
+@test "netprep: source heeft geen bijwerkingen en definieert het contract" {
+    run bash -c 'set -euo pipefail; source "$1"; for f in describe requires preflight plan apply validate; do declare -F "mod_netprep_$f" >/dev/null; done' _ \
+        "$PRIMOUS_ROOT/modules/netprep.sh"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ ! -s "$MOCK_LOG" ]
+}
+
+@test "netprep: apply voert de veilige initialisatie uit en validate hervalideert" {
+    use_fixture_providers
+    # shellcheck source=modules/netprep.sh
+    source "$PRIMOUS_ROOT/modules/netprep.sh"
+    load_integration_doubles
+    load_init_doubles
+    run mod_netprep_describe
+    [ "${#lines[@]}" -eq 1 ]
+    run mod_netprep_preflight
+    [ "$status" -eq 0 ]
+    run mod_netprep_apply
+    [ "$status" -eq 0 ]
+    grep -q '^dns_initial_apply$' "$MOCK_LOG"
+    [ -e "$(chrony_conf)" ]
+    : >"$MOCK_LOG"
+    run mod_netprep_validate
+    [ "$status" -eq 0 ]
+    grep -q '^dns_initial_validate$' "$MOCK_LOG"
+    grep -q '^apt_initial_validate$' "$MOCK_LOG"
+}
+
+@test "netprep: validate zonder interfaces van #17/#21 meldt not_implemented" {
+    use_fixture_providers
+    # shellcheck source=modules/netprep.sh
+    source "$PRIMOUS_ROOT/modules/netprep.sh"
+    load_integration_doubles
+    run mod_netprep_validate
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"not_implemented: interface dns_initial_validate"* ]]
+    [[ "$output" == *"not_implemented: interface apt_initial_validate"* ]]
+}
+
 @test "nooit RTC schrijven of certificaatvalidatie versoepelen in de code" {
     run grep -nE '(timedatectl[[:space:]]+set-(time|local-rtc)|hwclock|nocerttimecheck [0-9]|ntstrustedcerts /)' \
-        "$REPO/lib/nts.sh" "$REPO/lib/secure_init.sh" "$REPO/modules/nts.sh"
+        "$REPO/lib/nts.sh" "$REPO/lib/secure_init.sh" "$REPO/modules/nts.sh" "$REPO/modules/netprep.sh"
     [ "$status" -ne 0 ]
     grep -q 'time.clock_settime(time.CLOCK_REALTIME' "$REPO/lib/py/nts_policy.py"
 }

@@ -4,8 +4,8 @@
 # lib/nts.sh, lib/secure_init.sh en lib/py/nts_policy.py; zie docs/NTS.md.
 #
 # Deze module is de definitieve NTS-configuratie (runtimestap "Definitieve beveiligde NTS",
-# na de CIS-baseline). De veilige initialisatie (B5) is geen module maar wordt door de
-# orchestrator (#7) aangeroepen via secure_init_run.
+# na de CIS-baseline). De veilige initialisatie (B5) is de module "netprep"
+# (modules/netprep.sh), die secure_init_run aanroept.
 
 mod_nts__load() {
     if ! declare -F nts_chrony_apply >/dev/null; then
