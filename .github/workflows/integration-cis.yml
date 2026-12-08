@@ -1,7 +1,11 @@
 name: Integratie CIS (Ubuntu Pro)
 
-# Handmatig starten via Actions → "Integratie CIS (Ubuntu Pro)" → Run workflow.
-# Vereist het repository-secret PRO_TOKEN. De runner wordt tijdelijk aan
+# Handmatig starten via Actions → "Integratie CIS (Ubuntu Pro)" → Run workflow,
+# uitsluitend op main (B7: het Ubuntu Pro-token nooit voor onbeoordeelde code).
+# Het token PRO_TOKEN staat als secret in de beschermde GitHub Environment
+# "ubuntu-pro", die alleen deployments vanaf main toestaat; dat is de eigenlijke
+# beveiligingsgrens. De if en de eerste stap hieronder weigeren daarnaast
+# zichtbaar iedere andere ref. Zie CONTRIBUTING.md#github-instellingen. De runner wordt tijdelijk aan
 # Ubuntu Pro gekoppeld (gebruikt één plek) en aan het eind altijd ontkoppeld.
 # Een geslaagde run in modus "fix" op main is voor hardeningwijzigingen een
 # voorwaarde voor een release (issue #4); de releaseworkflow start daarna vanzelf.
@@ -27,17 +31,28 @@ jobs:
     # De naam bevat de modus: de releasegate (.github/release-gate.json) vereist
     # bij hardeningwijzigingen een geslaagde "cis (fix)" op de te publiceren commit.
     name: cis (${{ inputs.mode }})
+    if: github.ref == 'refs/heads/main'
+    environment: ubuntu-pro
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      - name: Alleen op main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::De CIS-integratietest met het Ubuntu Pro-token draait alleen op main (nu: $GITHUB_REF)."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Tokenbestand klaarzetten
         env:
           PRO_TOKEN: ${{ secrets.PRO_TOKEN }}
         run: |
           if [ -z "$PRO_TOKEN" ]; then
-            echo "::error::Het secret PRO_TOKEN ontbreekt (Settings → Secrets and variables → Actions)."
+            echo "::error::Het secret PRO_TOKEN ontbreekt in de environment ubuntu-pro (Settings → Environments)."
             exit 1
           fi
           umask 077

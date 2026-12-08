@@ -72,12 +72,55 @@ make_repo() {
     [ "$output" = "ontwikkelversie (v1.0.0-rc.1)" ]
 }
 
-@test "version: in een checkout wint Git van een los VERSION-bestand" {
+@test "version: in een checkout wint Git van een (genegeerd) VERSION-bestand" {
     make_repo "$WORK/r"
+    printf '/VERSION\n' >"$WORK/r/.gitignore"
+    git -C "$WORK/r" add .gitignore
+    git -C "$WORK/r" commit -q -m "chore: ignore"
     git -C "$WORK/r" tag v0.2.0
     printf '9.9.9\n' >"$WORK/r/VERSION"
     run "$WORK/r/bootstrap.sh" --version
     [ "$output" = "0.2.0" ]
+}
+
+@test "version: een nieuw (untracked) bestand op een tag toont geen releasenummer" {
+    make_repo "$WORK/r"
+    git -C "$WORK/r" tag v0.2.0
+    printf 'x\n' >"$WORK/r/nieuw.txt"
+    run "$WORK/r/bootstrap.sh" --version
+    [ "$output" = "ontwikkelversie (v0.2.0-dirty)" ]
+}
+
+@test "version: een gestagede wijziging op een tag toont geen releasenummer" {
+    make_repo "$WORK/r"
+    git -C "$WORK/r" tag v0.2.0
+    printf 'x\n' >"$WORK/r/nieuw.txt"
+    git -C "$WORK/r" add nieuw.txt
+    run "$WORK/r/bootstrap.sh" --version
+    [ "$output" = "ontwikkelversie (v0.2.0-dirty)" ]
+}
+
+@test "version: een genegeerd bestand telt niet als wijziging" {
+    make_repo "$WORK/r"
+    printf 'node_modules/\n' >"$WORK/r/.gitignore"
+    git -C "$WORK/r" add .gitignore
+    git -C "$WORK/r" commit -q -m "chore: ignore"
+    git -C "$WORK/r" tag v0.2.0
+    mkdir -p "$WORK/r/node_modules"
+    printf 'x\n' >"$WORK/r/node_modules/a.js"
+    run "$WORK/r/bootstrap.sh" --version
+    [ "$output" = "0.2.0" ]
+}
+
+@test "version: --version schrijft niet in de Git-index" {
+    make_repo "$WORK/r"
+    git -C "$WORK/r" tag v0.2.0
+    touch -d '2000-01-01' "$WORK/r/.git/index"
+    before="$(stat -c %Y "$WORK/r/.git/index")"
+    run "$WORK/r/bootstrap.sh" --version
+    [ "$output" = "0.2.0" ]
+    [ "$(stat -c %Y "$WORK/r/.git/index")" = "$before" ]
+    [ ! -e "$WORK/r/.git/index.lock" ]
 }
 
 @test "version: buiten Git zonder VERSION toont 'onbekend'" {
@@ -125,6 +168,21 @@ make_repo() {
     cmp "$WORK/a/primous-0.2.0.tar.gz" "$WORK/b/primous-0.2.0.tar.gz"
 }
 
+@test "dist: bouwt een opgegeven commit, niet HEAD" {
+    make_repo "$WORK/r"
+    git -C "$WORK/r" tag v0.2.0
+    printf '# later\n' >>"$WORK/r/bootstrap.sh"
+    git -C "$WORK/r" commit -q -am "fix: later"
+    (cd "$WORK/r" && scripts/build-dist.sh 0.2.0 "$WORK/a" v0.2.0 >/dev/null)
+    mkdir -p "$WORK/uit"
+    tar -xzf "$WORK/a/primous-0.2.0.tar.gz" -C "$WORK/uit"
+    git -C "$WORK/r" show v0.2.0:bootstrap.sh >"$WORK/verwacht.sh"
+    cmp "$WORK/uit/primous-0.2.0/bootstrap.sh" "$WORK/verwacht.sh"
+    run bash -c "cd '$WORK/r' && scripts/build-dist.sh 0.2.0 '$WORK/b' bestaat-niet"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"onbekende commit"* ]]
+}
+
 @test "dist: ongeldige versie wordt geweigerd" {
     make_repo "$WORK/r"
     for v in 1.0 v1.0.0 01.0.0 1.0.0-rc.1 '1.0.0;rm'; do
@@ -148,41 +206,48 @@ make_repo() {
 
 SHA=1111111111111111111111111111111111111111
 OLD=2222222222222222222222222222222222222222
+REPO=SpirosK13/Primous
 
 write_gate_config() {
     cat >"$WORK/gate.json" <<'EOF'
 {
-  "required": [{ "check": "bats" }, { "check": "docs" }],
+  "checks": [
+    { "name": "bats", "workflow": ".github/workflows/ci.yml", "events": ["push"] },
+    { "name": "docs", "workflow": ".github/workflows/docs.yml", "events": ["push"] }
+  ],
   "conditional": [
-    { "description": "CIS", "paths": ["bootstrap.sh", "files/"], "required": [{ "check": "cis (fix)" }] }
+    {
+      "description": "CIS",
+      "paths": ["bootstrap.sh", "files/"],
+      "checks": [{ "name": "cis (fix)", "workflow": ".github/workflows/integration-cis.yml", "events": ["workflow_dispatch"] }]
+    }
   ]
 }
 EOF
 }
 
-# check_run NAAM STATUS CONCLUSIE [ID] [APP]
-check_run() {
-    printf '{"id": %s, "name": "%s", "status": "%s", "conclusion": %s, "app": {"id": %s}}' \
-        "${4:-1}" "$1" "$2" "$( [ "$3" = null ] && echo null || echo "\"$3\"")" "${5:-15368}"
-}
-
+# Schrijft check-runs.json en workflow-runs.json. Elk argument is één check run:
+#   naam:status:conclusie:id[:workflow[:event[:branch[:repo[:app[:sha]]]]]]
+# Lege velden krijgen de standaard: workflow volgens de naam (bats → ci.yml,
+# docs → docs.yml, cis → integration-cis.yml), event push (cis:
+# workflow_dispatch), branch main, repository $REPO, app 15368, sha $SHA.
 write_checks() {
-    local IFS=,
-    printf '{"total_count": %s, "check_runs": [%s]}\n' "$#" "$*" >"$WORK/checks.json"
+    python3 -I "$BATS_TEST_DIRNAME/fixtures/gate_fixture.py" "$WORK" "$SHA" "$REPO" "$@"
 }
 
 run_gate() {
     local main="${1:-$SHA}"
     shift || true
     printf '%s\n' "$@" >"$WORK/changed.txt"
-    [ -f "$WORK/status.json" ] || printf '{"statuses": []}\n' >"$WORK/status.json"
-    run "${GATE[@]}" --config "$WORK/gate.json" --sha "$SHA" --main-sha "$main" \
-        --check-runs "$WORK/checks.json" --statuses "$WORK/status.json" --changed-files "$WORK/changed.txt"
+    [ -f "$WORK/statuses.json" ] || printf '[]\n' >"$WORK/statuses.json"
+    run "${GATE[@]}" decide --config "$WORK/gate.json" --repository "$REPO" --sha "$SHA" --main-sha "$main" \
+        --check-runs "$WORK/checks.json" --workflow-runs "$WORK/runs.json" \
+        --statuses "$WORK/statuses.json" --changed-files "$WORK/changed.txt"
 }
 
 @test "gate: alle vereiste checks geslaagd geeft een release" {
     write_gate_config
-    write_checks "$(check_run bats completed success 1)" "$(check_run docs completed success 2)"
+    write_checks bats:completed:success:1 docs:completed:success:2
     run_gate "$SHA" README.md
     [ "$status" -eq 0 ]
     [[ "$output" == *"BESLUIT: release toegestaan."* ]]
@@ -190,7 +255,7 @@ run_gate() {
 
 @test "gate: SHA is niet de kop van main geeft geen release" {
     write_gate_config
-    write_checks "$(check_run bats completed success 1)" "$(check_run docs completed success 2)"
+    write_checks bats:completed:success:1 docs:completed:success:2
     run_gate "$OLD" README.md
     [ "$status" -eq 3 ]
     [[ "$output" == *"niet de actuele kop van main"* ]]
@@ -198,7 +263,7 @@ run_gate() {
 
 @test "gate: mislukte check weigert de release" {
     write_gate_config
-    write_checks "$(check_run bats completed failure 1)" "$(check_run docs completed success 2)"
+    write_checks bats:completed:failure:1 docs:completed:success:2
     run_gate "$SHA" README.md
     [ "$status" -eq 1 ]
     [[ "$output" == *"MISLUKT: check 'bats'"* ]]
@@ -206,11 +271,11 @@ run_gate() {
 
 @test "gate: ontbrekende of lopende check geeft (nog) geen release" {
     write_gate_config
-    write_checks "$(check_run bats completed success 1)"
+    write_checks bats:completed:success:1
     run_gate "$SHA" README.md
     [ "$status" -eq 3 ]
-    [[ "$output" == *"ONTBREEKT: check 'docs' ontbreekt"* ]]
-    write_checks "$(check_run bats completed success 1)" "$(check_run docs in_progress null 2)"
+    [[ "$output" == *"ONTBREEKT: check 'docs' uit .github/workflows/docs.yml ontbreekt"* ]]
+    write_checks bats:completed:success:1 docs:in_progress:null:2
     run_gate "$SHA" README.md
     [ "$status" -eq 3 ]
     [[ "$output" == *"loopt nog"* ]]
@@ -218,97 +283,225 @@ run_gate() {
 
 @test "gate: overgeslagen check telt niet als geslaagd" {
     write_gate_config
-    write_checks "$(check_run bats completed skipped 1)" "$(check_run docs completed success 2)"
+    write_checks bats:completed:skipped:1 docs:completed:success:2
     run_gate "$SHA" README.md
     [ "$status" -eq 1 ]
 }
 
-@test "gate: de laatste run van een check telt" {
+@test "gate: de laatste geldige run van een check telt" {
     write_gate_config
-    write_checks "$(check_run bats completed failure 1)" "$(check_run bats completed success 5)" \
-        "$(check_run docs completed success 2)"
+    write_checks bats:completed:failure:1 bats:completed:success:5 docs:completed:success:2
     run_gate "$SHA" README.md
     [ "$status" -eq 0 ]
-    write_checks "$(check_run bats completed success 1)" "$(check_run bats completed failure 5)" \
-        "$(check_run docs completed success 2)"
+    write_checks bats:completed:success:1 bats:completed:failure:5 docs:completed:success:2
     run_gate "$SHA" README.md
     [ "$status" -eq 1 ]
 }
 
-@test "gate: check van een andere app telt niet" {
+@test "gate herkomst: gelijknamige check uit een andere workflow telt niet" {
     write_gate_config
-    write_checks "$(check_run bats completed success 1 999)" "$(check_run docs completed success 2)"
+    write_checks bats:completed:success:1:.github/workflows/evil.yml docs:completed:success:2
     run_gate "$SHA" README.md
     [ "$status" -eq 3 ]
+    [[ "$output" == *"GENEGEERD: check 'bats' (id 1) met onjuiste herkomst: workflow .github/workflows/evil.yml"* ]]
+}
+
+@test "gate herkomst: een vervalste check verandert de uitkomst niet" {
+    write_gate_config
+    write_checks bats:completed:success:1 bats:completed:failure:9:.github/workflows/evil.yml docs:completed:success:2
+    run_gate "$SHA" README.md
+    [ "$status" -eq 0 ]
+    write_checks bats:completed:failure:1 bats:completed:success:9:.github/workflows/evil.yml docs:completed:success:2
+    run_gate "$SHA" README.md
+    [ "$status" -eq 1 ]
+}
+
+@test "gate herkomst: verkeerde gebeurtenis, branch, repository, app of SHA telt niet" {
+    write_gate_config
+    local spec
+    for spec in \
+        "bats:completed:success:1::pull_request" \
+        "bats:completed:success:1:::feature" \
+        "bats:completed:success:1::::fork/Primous" \
+        "bats:completed:success:1:::::999" \
+        "bats:completed:success:1::::::$OLD"; do
+        write_checks "$spec" docs:completed:success:2
+        run_gate "$SHA" README.md
+        [ "$status" -eq 3 ]
+        [[ "$output" == *"GENEGEERD: check 'bats'"* ]]
+    done
+}
+
+@test "gate herkomst: check zonder bijbehorende workflow-run telt niet" {
+    write_gate_config
+    write_checks bats:completed:success:1 docs:completed:success:2
+    python3 -I -c "import json; d = json.load(open('$WORK/runs.json')); d['workflow_runs'] = d['workflow_runs'][1:]; d['total_count'] = 1; json.dump(d, open('$WORK/runs.json', 'w'))"
+    run_gate "$SHA" README.md
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"geen bijbehorende workflow-run"* ]]
 }
 
 @test "gate: hardeningwijziging zonder CIS-integratietest geeft geen release" {
     write_gate_config
-    write_checks "$(check_run bats completed success 1)" "$(check_run docs completed success 2)"
+    write_checks bats:completed:success:1 docs:completed:success:2
     run_gate "$SHA" README.md files/nftables/inet-filter.rules
     [ "$status" -eq 3 ]
     [[ "$output" == *"voorwaardelijke eis actief: CIS"* ]]
     [[ "$output" == *"ONTBREEKT: check 'cis (fix)'"* ]]
-    write_checks "$(check_run bats completed success 1)" "$(check_run docs completed success 2)" \
-        "$(check_run 'cis (audit-only)' completed success 3)"
+    write_checks bats:completed:success:1 docs:completed:success:2 "cis (audit-only):completed:success:3"
+    run_gate "$SHA" bootstrap.sh
+    [ "$status" -eq 3 ]
+}
+
+@test "gate: CIS-integratietest moet via workflow_dispatch op main uit integration-cis.yml komen" {
+    write_gate_config
+    write_checks bats:completed:success:1 docs:completed:success:2 "cis (fix):completed:success:3::push"
+    run_gate "$SHA" bootstrap.sh
+    [ "$status" -eq 3 ]
+    write_checks bats:completed:success:1 docs:completed:success:2 "cis (fix):completed:success:3:::feature"
+    run_gate "$SHA" bootstrap.sh
+    [ "$status" -eq 3 ]
+    write_checks bats:completed:success:1 docs:completed:success:2 "cis (fix):completed:success:3:.github/workflows/ci.yml"
     run_gate "$SHA" bootstrap.sh
     [ "$status" -eq 3 ]
 }
 
 @test "gate: hardeningwijziging met geslaagde CIS-integratietest geeft een release" {
     write_gate_config
-    write_checks "$(check_run bats completed success 1)" "$(check_run docs completed success 2)" \
-        "$(check_run 'cis (fix)' completed success 3)"
+    write_checks bats:completed:success:1 docs:completed:success:2 "cis (fix):completed:success:3"
     run_gate "$SHA" bootstrap.sh
     [ "$status" -eq 0 ]
 }
 
 @test "gate: mislukte CIS-integratietest weigert de release" {
     write_gate_config
-    write_checks "$(check_run bats completed success 1)" "$(check_run docs completed success 2)" \
-        "$(check_run 'cis (fix)' completed failure 3)"
+    write_checks bats:completed:success:1 docs:completed:success:2 "cis (fix):completed:failure:3"
     run_gate "$SHA" bootstrap.sh
     [ "$status" -eq 1 ]
 }
 
-@test "gate: commitstatussen als generiek mechanisme" {
+@test "gate: commitstatussen tellen alleen van de opgegeven afzender" {
     cat >"$WORK/gate.json" <<'EOF'
-{ "required": [{ "status": "acceptatie/vm" }] }
+{
+  "checks": [{ "name": "bats", "workflow": ".github/workflows/ci.yml", "events": ["push"] }],
+  "statuses": [{ "context": "acceptatie/vm", "creator": "primous-vm[bot]" }]
+}
 EOF
-    write_checks
-    printf '{"statuses": [{"context": "acceptatie/vm", "state": "pending"}]}\n' >"$WORK/status.json"
+    write_checks bats:completed:success:1
+    printf '[{"id": 1, "context": "acceptatie/vm", "state": "pending", "creator": {"login": "primous-vm[bot]"}}]\n' >"$WORK/statuses.json"
     run_gate "$SHA" README.md
     [ "$status" -eq 3 ]
-    printf '{"statuses": [{"context": "acceptatie/vm", "state": "failure"}]}\n' >"$WORK/status.json"
+    printf '[{"id": 1, "context": "acceptatie/vm", "state": "failure", "creator": {"login": "primous-vm[bot]"}}]\n' >"$WORK/statuses.json"
     run_gate "$SHA" README.md
     [ "$status" -eq 1 ]
-    printf '{"statuses": [{"context": "acceptatie/vm", "state": "success"}]}\n' >"$WORK/status.json"
+    printf '[{"id": 1, "context": "acceptatie/vm", "state": "success", "creator": {"login": "primous-vm[bot]"}}]\n' >"$WORK/statuses.json"
     run_gate "$SHA" README.md
     [ "$status" -eq 0 ]
+    printf '[{"id": 1, "context": "acceptatie/vm", "state": "success", "creator": {"login": "iemand"}}]\n' >"$WORK/statuses.json"
+    run_gate "$SHA" README.md
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"GENEGEERD: status 'acceptatie/vm' van afzender iemand"* ]]
+}
+
+@test "gate: status-eis zonder afzender is ongeldig" {
+    printf '{"checks": [{"name": "bats", "workflow": ".github/workflows/ci.yml", "events": ["push"]}], "statuses": [{"context": "x"}]}\n' >"$WORK/gate.json"
+    write_checks bats:completed:success:1
+    run_gate "$SHA" README.md
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"context en creator"* ]]
 }
 
 @test "gate: onvolledige of ongeldige invoer weigert (fail closed)" {
     write_gate_config
+    write_checks bats:completed:success:1 docs:completed:success:2
     printf '{"total_count": 150, "check_runs": []}\n' >"$WORK/checks.json"
     run_gate "$SHA" README.md
     [ "$status" -eq 1 ]
     [[ "$output" == *"onvolledige"* ]]
+    write_checks bats:completed:success:1 docs:completed:success:2
+    printf '{"total_count": 150, "workflow_runs": []}\n' >"$WORK/runs.json"
+    run_gate "$SHA" README.md
+    [ "$status" -eq 1 ]
     printf 'geen json' >"$WORK/checks.json"
     run_gate "$SHA" README.md
     [ "$status" -eq 1 ]
-    printf '{"required": []}\n' >"$WORK/gate.json"
+    printf '{"checks": []}\n' >"$WORK/gate.json"
     write_checks
     run_gate "$SHA" README.md
     [ "$status" -eq 1 ]
+    write_gate_config
+    run_gate "niet-een-sha" README.md
+    [ "$status" -eq 1 ]
 }
 
-@test "gate: de eigen configuratie is geldig en vereist de verplichte checks" {
-    run python3 -I -c "import json; c = json.load(open('$ROOT/.github/release-gate.json')); print(' '.join(r['check'] for r in c['required']))"
+@test "gate: de eigen configuratie is geldig en vereist de verplichte checks met herkomst" {
+    run python3 -I -c "import json; c = json.load(open('$ROOT/.github/release-gate.json')); print(' '.join(r['name'] + '@' + r['workflow'] for r in c['checks']))"
     [ "$status" -eq 0 ]
-    for name in shellcheck shfmt bats integration docs release-policy; do
+    local name
+    for name in shellcheck@.github/workflows/ci.yml shfmt@.github/workflows/ci.yml bats@.github/workflows/ci.yml \
+        integration@.github/workflows/ci.yml docs@.github/workflows/docs.yml \
+        release-policy@.github/workflows/release-policy.yml; do
         [[ " $output " == *" $name "* ]]
+        [ -f "$ROOT/${name#*@}" ]
     done
     grep -q '"cis (fix)"' "$ROOT/.github/release-gate.json"
+}
+
+# --- vorige release-tag (één releasegrens met semantic-release) ----------------
+
+@test "last-tag: hoogste vX.Y.Z volgens SemVer, niet alfabetisch" {
+    printf 'v0.9.0\nv0.10.0\nv0.2.1\n' >"$WORK/tags.txt"
+    run "${GATE[@]}" last-tag --tags "$WORK/tags.txt"
+    [ "$output" = "v0.10.0" ]
+}
+
+@test "last-tag: prerelease-, build- en afwijkende tags tellen niet" {
+    printf 'v0.2.0\nv0.3.0-rc.1\nv0.4.0+build\nv1.0\nrelease-9.9.9\nv01.5.0\nV0.6.0\nprobe-1\n' >"$WORK/tags.txt"
+    run "${GATE[@]}" last-tag --tags "$WORK/tags.txt"
+    [ "$output" = "v0.2.0" ]
+}
+
+@test "last-tag: geen geldige tag geeft lege uitvoer" {
+    printf 'v1.0\nrc\n' >"$WORK/tags.txt"
+    run "${GATE[@]}" last-tag --tags "$WORK/tags.txt"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "last-tag: alleen tags in de historie van de commit (git tag --merged)" {
+    make_repo "$WORK/r"
+    git -C "$WORK/r" tag v0.2.0
+    git -C "$WORK/r" checkout -q -b zijtak
+    git -C "$WORK/r" commit -q --allow-empty -m "feat: zijtak"
+    git -C "$WORK/r" tag v0.9.0
+    git -C "$WORK/r" checkout -q main
+    git -C "$WORK/r" commit -q --allow-empty -m "fix: main"
+    git -C "$WORK/r" tag --merged main >"$WORK/tags.txt"
+    run "${GATE[@]}" last-tag --tags "$WORK/tags.txt"
+    [ "$output" = "v0.2.0" ]
+}
+
+# shellcheck disable=SC2016 # letterlijke workflowtekst met $ en ${{ }}
+@test "release-workflow: gate en releasejob gebruiken dezelfde releasegrens" {
+    grep -qF 'git tag --merged "$SHA"' "$ROOT/.github/workflows/release.yml"
+    grep -qF 'check_release_gate.py last-tag' "$ROOT/.github/workflows/release.yml"
+    grep -qF 'PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}' "$ROOT/.github/workflows/release.yml"
+    grep -qF 'PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}' "$ROOT/.github/workflows/release.yml"
+}
+
+@test "integratie-CIS: alleen op main en via de beschermde environment" {
+    grep -qF "if: github.ref == 'refs/heads/main'" "$ROOT/.github/workflows/integration-cis.yml"
+    grep -qF 'environment: ubuntu-pro' "$ROOT/.github/workflows/integration-cis.yml"
+    # shellcheck disable=SC2016 # letterlijke workflowtekst
+    grep -qF '"$GITHUB_REF" != "refs/heads/main"' "$ROOT/.github/workflows/integration-cis.yml"
+}
+
+@test "workflows: iedere checkout zonder bewaarde credentials" {
+    local file count
+    for file in "$ROOT"/.github/workflows/*.yml; do
+        count="$(grep -c 'uses: actions/checkout@' "$file" || true)"
+        [ "$(grep -c 'persist-credentials: false' "$file" || true)" -ge "$count" ]
+    done
 }
 
 # --- versiebeleid: repo ---------------------------------------------------------

@@ -36,7 +36,8 @@ behandeld.
   bestand (rechten `600`) of verborgen invoer, nooit als leesbaar argument.
 - **Onbeoordeelde code krijgt geen secrets.** Workflows die op pull requests draaien hebben
   geen toegang tot secrets en minimale rechten. Echte Ubuntu Pro- en USG-tests draaien
-  alleen op vertrouwde code.
+  alleen op `main`; het token `PRO_TOKEN` staat in de environment `ubuntu-pro`, die alleen
+  deployments vanaf `main` toestaat.
 - **Releases alleen via het releasemechanisme.** Alleen de job `release` van de workflow
   *Release* heeft `contents: write`, uitsluitend met `GITHUB_TOKEN` (geen PAT of GitHub
   App-credential), en alleen na de releasegate op een commit van `main`. Er wordt niets

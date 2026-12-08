@@ -66,9 +66,15 @@ beschrijving, en bij pushes naar `main`:
    toegevoegd.
 
 `tests/release.bats` (check `bats`) test daarnaast `bootstrap.sh --version` in en buiten
-een Git-checkout, het distributiearchief (`scripts/build-dist.sh`: inhoud, `VERSION`,
-controlesom, reproduceerbaarheid, `--version` uit het uitgepakte archief) en de
-releasegate.
+een Git-checkout (ook met gewijzigde, gestagede en nieuwe bestanden), het
+distributiearchief (`scripts/build-dist.sh`: inhoud, `VERSION`, controlesom,
+reproduceerbaarheid, bouwen uit een opgegeven commit, `--version` uit het uitgepakte
+archief), de releasegate inclusief herkomstcontrole en de keuze van de vorige release.
+
+`release/plugin.test.mjs` test ook de koppeling met de gate (andere vorige release of
+andere commit dan goedgekeurd: geweigerd), de late controle wanneer `main` tussentijds
+verandert, en het herstel van een onvolledige release: geen release, mislukte upload
+na tagcreatie, concept, ontbrekende controlesom, afwijkende asset, dry-run.
 
 ### Releasegate
 
@@ -80,6 +86,14 @@ Vóór iedere release past de workflow *Release* de gate toe
 - iedere vereiste check (`shellcheck`, `shfmt`, `bats`, `integration`, `docs`,
   `release-policy`) moet precies op die commit geslaagd zijn; bij meerdere runs telt de
   laatste, `skipped` telt niet als geslaagd;
+- **herkomst**: een check telt alleen als hij van de GitHub Actions-app komt en via zijn
+  check suite hoort bij een workflow-run met het verwachte workflowbestand, een
+  toegestane gebeurtenis (`push`, voor de CIS-test `workflow_dispatch`), branch `main`,
+  deze repository en exact deze SHA. Gelijknamige checks uit andere workflows worden
+  genegeerd en in de samenvatting vermeld;
+- de vorige release-tag (basis voor de gewijzigde bestanden) wordt gekozen zoals
+  semantic-release dat doet: de hoogste `vMAJOR.MINOR.PATCH` in de historie van de
+  commit, zonder prerelease- of afwijkende tags (`check_release_gate.py last-tag`);
 - wijzigt de release `bootstrap.sh` of `files/`, dan is ook een geslaagde
   `cis (fix)` vereist: de handmatige CIS-integratietest hieronder in modus `fix` op die
   commit.
@@ -87,15 +101,19 @@ Vóór iedere release past de workflow *Release* de gate toe
 Een mislukte controle weigert de release (de job faalt); een ontbrekende of nog lopende
 controle of een verouderde commit geeft geen release (melding in de samenvatting). De
 gate is generiek: [#25](https://github.com/SpirosK13/Primous/issues/25) en
-[#13](https://github.com/SpirosK13/Primous/issues/13) kunnen later hun eigen checks of
-commitstatussen (`{"status": "context"}`) aan de configuratie toevoegen.
+[#13](https://github.com/SpirosK13/Primous/issues/13) kunnen later hun eigen checks
+(`{"name", "workflow", "events"}`) of commitstatussen toevoegen. Een commitstatus vereist
+een vaste afzender (`{"context", "creator"}`); statussen van andere afzenders tellen
+niet. Kies daarvoor een afzender die alleen vertrouwde code kan gebruiken (bijv. een
+eigen GitHub App), niet `github-actions[bot]`, die iedere workflow kan zijn.
 
 ### Handmatige CIS-integratietest
 
 De workflow *Integratie CIS (Ubuntu Pro)* koppelt een GitHub-runner tijdelijk aan Ubuntu
 Pro, draait `--audit-only` of de volledige hardening, bewaart het USG-rapport 7 dagen als
-artifact en ontkoppelt daarna altijd. Hij vereist het repository-secret `PRO_TOKEN` en wordt
-alleen handmatig gestart. De job heet `cis (audit-only)` of `cis (fix)`; een geslaagde
+artifact en ontkoppelt daarna altijd. Hij wordt alleen handmatig gestart, draait alleen op
+`main` en krijgt het secret `PRO_TOKEN` uitsluitend via de beschermde environment
+`ubuntu-pro` (zie [CONTRIBUTING.md](../CONTRIBUTING.md#environment-ubuntu-pro-ubuntu-pro-token)). De job heet `cis (audit-only)` of `cis (fix)`; een geslaagde
 `cis (fix)` op `main` is voor hardeningwijzigingen een voorwaarde voor een release (zie
 [Releasegate](#releasegate)).
 

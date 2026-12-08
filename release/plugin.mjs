@@ -9,6 +9,11 @@
 //   toestaat ("allow_1_0_0": true); verifyRelease weigert anders iedere 1.x.
 // - generateNotes: Nederlandse release notes, gegroepeerd per soort wijziging.
 // - prepare: bouwt het distributiearchief (met VERSION) via scripts/build-dist.sh.
+// - Koppeling met de releasegate (workflow Release): in GitHub Actions moet de
+//   vorige release die semantic-release kiest gelijk zijn aan die van de gate
+//   (PRIMOUS_GATE_LAST_TAG) en moet de release exact de goedgekeurde commit
+//   (PRIMOUS_GATE_SHA) zijn. Vlak voor het aanmaken van de tag (einde van
+//   prepare) wordt opnieuw gecontroleerd dat die commit nog de kop van main is.
 //
 // Deze plugin schrijft niets naar main; tag en GitHub Release maakt
 // semantic-release met @semantic-release/github.
@@ -68,12 +73,49 @@ export function loadPolicy(cwd) {
   return policy;
 }
 
-export function verifyConditions(_pluginConfig, { cwd }) {
-  loadPolicy(cwd);
+// Gegevens van de releasegate; verplicht wanneer semantic-release in GitHub Actions draait.
+export function gateExpectations(env) {
+  const inActions = env.GITHUB_ACTIONS === "true";
+  const sha = env.PRIMOUS_GATE_SHA;
+  const lastTag = env.PRIMOUS_GATE_LAST_TAG;
+  if (sha === undefined && lastTag === undefined && !inActions) return null;
+  if (!/^[0-9a-f]{40}$/.test(sha ?? "") || lastTag === undefined) {
+    throw new Error(
+      "PRIMOUS_GATE_SHA en PRIMOUS_GATE_LAST_TAG van de releasegate ontbreken of zijn ongeldig; release geweigerd.",
+    );
+  }
+  return { sha, lastTag };
 }
 
-export function analyzeCommits(_pluginConfig, { cwd, commits, lastRelease, logger }) {
+// Controleert vlak voor publicatie dat de goedgekeurde commit nog de kop van main is.
+export function assertMainHead({ repositoryUrl, sha, cwd, env }) {
+  const output = execFileSync("git", ["ls-remote", "--", repositoryUrl, "refs/heads/main"], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+  const head = output.split(/\s/, 1)[0];
+  if (head !== sha) {
+    throw new Error(
+      `De goedgekeurde commit ${sha} is niet meer de kop van main (${head || "onbekend"}); release geweigerd.`,
+    );
+  }
+}
+
+export function verifyConditions(_pluginConfig, { cwd, env }) {
+  loadPolicy(cwd);
+  gateExpectations(env);
+}
+
+export function analyzeCommits(_pluginConfig, { cwd, env, commits, lastRelease, logger }) {
   const policy = loadPolicy(cwd);
+  const gate = gateExpectations(env);
+  if (gate && (lastRelease?.gitTag ?? "") !== gate.lastTag) {
+    throw new Error(
+      `semantic-release kiest als vorige release '${lastRelease?.gitTag ?? ""}', de releasegate ` +
+        `'${gate.lastTag}'. De releasegrens is niet eenduidig; release geweigerd.`,
+    );
+  }
   const type = decideReleaseType(
     commits.map((commit) => commit.message),
     lastRelease?.version,
@@ -83,8 +125,17 @@ export function analyzeCommits(_pluginConfig, { cwd, commits, lastRelease, logge
   return type ?? null;
 }
 
-export function verifyRelease(_pluginConfig, { cwd, lastRelease, nextRelease }) {
+export function verifyRelease(_pluginConfig, { cwd, env, lastRelease, nextRelease, options }) {
   const policy = loadPolicy(cwd);
+  const gate = gateExpectations(env);
+  if (gate) {
+    if (nextRelease.gitHead !== gate.sha) {
+      throw new Error(
+        `semantic-release wil commit ${nextRelease.gitHead} publiceren, de releasegate keurde ${gate.sha} goed; release geweigerd.`,
+      );
+    }
+    assertMainHead({ repositoryUrl: options.repositoryUrl, sha: gate.sha, cwd, env });
+  }
   if (!lastRelease?.version) {
     throw new Error(
       "Geen eerdere release-tag gevonden. Primous gaat uit van de bestaande tag v0.1.0; " +
@@ -161,11 +212,16 @@ export function generateNotes(_pluginConfig, { cwd, commits, lastRelease, nextRe
   });
 }
 
-export function prepare(_pluginConfig, { cwd, nextRelease, logger }) {
+export function prepare(_pluginConfig, { cwd, env, nextRelease, options, logger }) {
   const script = path.join(cwd, "scripts", "build-dist.sh");
-  const output = execFileSync(script, [nextRelease.version, path.join(cwd, "dist")], {
+  const output = execFileSync(script, [nextRelease.version, path.join(cwd, "dist"), nextRelease.gitHead], {
     cwd,
     encoding: "utf8",
   });
   logger.log(output.trim());
+  // Laatste controle vóór semantic-release de tag aanmaakt en pusht. Tussen deze
+  // controle en de tagpush blijft een venster van enkele seconden; de tag komt
+  // in dat geval nog steeds op de door de gate goedgekeurde commit.
+  const gate = gateExpectations(env);
+  if (gate) assertMainHead({ repositoryUrl: options.repositoryUrl, sha: gate.sha, cwd, env });
 }

@@ -15,7 +15,7 @@ en de bijbehorende issues; dit document verwijst ernaar en herhaalt ze niet voll
 | `files/nftables/inet-filter.rules` | Firewallregels die na `usg fix` worden geïnstalleerd |
 | `tests/` | Unittests (bats), mocks en een CIS-controle voor de firewallregels |
 | `scripts/` | Ontwikkel- en releasetooling: documentatiecontroles, versiebeleid, releasegate en het bouwen van het distributiearchief |
-| `release/`, `.releaserc.json` | Configuratie en plugin voor semantic-release (versiebeleid, release notes, archief) |
+| `release/`, `.releaserc.json` | Configuratie en plugin voor semantic-release (versiebeleid, release notes, archief) en het herstel van een onvolledige release |
 | `.github/workflows/` | CI, Commitlint, documentatie, versiebeleid, handmatige CIS-integratietest en release |
 
 Er is geen `VERSION`-bestand in de repository: versies komen uit de Git-tags. Het

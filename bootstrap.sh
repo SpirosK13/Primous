@@ -21,8 +21,10 @@ CIS_PROFILE="cis_level1_workstation"
 # Ubuntu-versies waarvoor USG het profiel cis_level1_workstation levert.
 SUPPORTED_UBUNTU=("20.04" "22.04" "24.04")
 
-# Testhaken: alleen voor de unittests in tests/. sudo wist deze variabelen,
-# dus bij normaal gebruik hebben ze geen effect.
+# Testhaken: alleen voor de unittests in tests/. Niet afgeschermd: bij een
+# standaard sudo-configuratie (env_reset) worden ze gewist, maar dat is niet
+# gegarandeerd (directe uitvoering als root, env_keep, SETENV, sudo -E). Voer dit
+# script nooit uit met PRIMOUS_TEST_-variabelen; technische isolatie: issue #7.
 OS_RELEASE_FILE="${PRIMOUS_TEST_OS_RELEASE:-/etc/os-release}"
 REBOOT_REQUIRED_FILE="${PRIMOUS_TEST_REBOOT_REQUIRED:-/var/run/reboot-required}"
 USG_RESULTS_DIR="${PRIMOUS_TEST_USG_DIR:-/var/lib/usg}"
@@ -34,14 +36,18 @@ is_tty() { [[ -n "${PRIMOUS_TEST_TTY:-}" || -t 0 ]]; }
 
 usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
-# Versie: in een Git-checkout afgeleid van de release-tags (alleen een schone
-# checkout precies op een tag vX.Y.Z toont X.Y.Z, anders 'ontwikkelversie (...)');
-# buiten Git uit het VERSION-bestand van het officiële distributiearchief.
+# Versie: in een Git-checkout afgeleid van de release-tags; buiten Git uit het
+# VERSION-bestand van het officiële distributiearchief. Alleen een schone checkout
+# precies op een tag vX.Y.Z toont X.Y.Z. Schoon betekent: geen gewijzigde of
+# gestagede bestanden en geen niet-genegeerde nieuwe (untracked) bestanden;
+# anders 'ontwikkelversie (<git describe>[-dirty])'.
 version() {
-    local describe
+    local describe status
+    local -a git_cmd=(git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR")
     if [[ -e "$SCRIPT_DIR/.git" ]] && command -v git >/dev/null 2>&1 &&
-        describe="$(GIT_OPTIONAL_LOCKS=0 git -c safe.directory="$SCRIPT_DIR" -C "$SCRIPT_DIR" \
-            describe --tags --match 'v[0-9]*' --dirty --always 2>/dev/null)"; then
+        describe="$(GIT_OPTIONAL_LOCKS=0 "${git_cmd[@]}" describe --tags --match 'v[0-9]*' --always 2>/dev/null)" &&
+        status="$(GIT_OPTIONAL_LOCKS=0 "${git_cmd[@]}" status --porcelain --untracked-files=normal 2>/dev/null)"; then
+        [[ -z "$status" ]] || describe="$describe-dirty"
         if [[ "$describe" =~ ^v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
             echo "${BASH_REMATCH[1]}"
         else

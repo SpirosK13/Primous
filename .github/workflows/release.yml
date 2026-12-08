@@ -14,6 +14,11 @@ name: Release
 #   contents: write.
 # - Tags die met GITHUB_TOKEN worden gemaakt starten geen nieuwe workflows; het
 #   archief wordt daarom in dezelfde job gebouwd en geüpload.
+# - Is een vorige release half gelukt (tag wel, release of archief niet), dan maakt
+#   release/recover.mjs die eerst compleet, zonder de tag aan te raken.
+# - Restrisico: tussen de laatste kopcontrole (einde van prepare in
+#   release/plugin.mjs) en de tagpush blijven enkele seconden waarin main kan
+#   veranderen. De tag staat dan nog steeds op de door de gate goedgekeurde commit.
 
 on:
   workflow_run:
@@ -49,9 +54,11 @@ jobs:
       contents: read
       checks: read
       statuses: read
+      actions: read
     outputs:
       release: ${{ steps.gate.outputs.release }}
       sha: ${{ steps.sha.outputs.sha }}
+      last_tag: ${{ steps.gate.outputs.last_tag }}
     steps:
       - name: Te publiceren commit bepalen
         id: sha
@@ -76,19 +83,25 @@ jobs:
         run: |
           main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" > "$RUNNER_TEMP/check-runs.json"
-          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status?per_page=100" > "$RUNNER_TEMP/status.json"
-          last_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$SHA" 2>/dev/null || true)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&per_page=100" > "$RUNNER_TEMP/workflow-runs.json"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" > "$RUNNER_TEMP/statuses.json"
+          # Eén releasegrens: dezelfde selectie als semantic-release (hoogste vX.Y.Z
+          # in de historie van SHA); de releaseplugin controleert de gelijkheid.
+          git tag --merged "$SHA" > "$RUNNER_TEMP/tags.txt"
+          last_tag="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/tags.txt")"
+          echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
           if [ -n "$last_tag" ]; then
             git diff --name-only "$last_tag" "$SHA" > "$RUNNER_TEMP/changed-files.txt"
           else
             git ls-files > "$RUNNER_TEMP/changed-files.txt"
           fi
           set +e
-          python3 -I scripts/check_release_gate.py \
-            --config .github/release-gate.json \
+          python3 -I scripts/check_release_gate.py decide \
+            --config .github/release-gate.json --repository "$GITHUB_REPOSITORY" \
             --sha "$SHA" --main-sha "$main_sha" \
             --check-runs "$RUNNER_TEMP/check-runs.json" \
-            --statuses "$RUNNER_TEMP/status.json" \
+            --workflow-runs "$RUNNER_TEMP/workflow-runs.json" \
+            --statuses "$RUNNER_TEMP/statuses.json" \
             --changed-files "$RUNNER_TEMP/changed-files.txt" > "$RUNNER_TEMP/gate.txt"
           rc=$?
           set -e
@@ -140,9 +153,25 @@ jobs:
             exit 1
           fi
 
+      - name: Onvolledige vorige release herstellen (tag bestaat, release of assets ontbreken)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LAST_TAG: ${{ needs.gate.outputs.last_tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ -z "$LAST_TAG" ]; then echo "Geen vorige release-tag."; exit 0; fi
+          git tag --merged "$LAST_TAG^" > "$RUNNER_TEMP/previous-tags.txt"
+          previous="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/previous-tags.txt")"
+          args=(--tag "$LAST_TAG")
+          if [ -n "$previous" ]; then args+=(--previous-tag "$previous"); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node release/recover.mjs "${args[@]}"
+
       - name: semantic-release
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PRIMOUS_GATE_SHA: ${{ needs.gate.outputs.sha }}
+          PRIMOUS_GATE_LAST_TAG: ${{ needs.gate.outputs.last_tag }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           args=()

@@ -19,13 +19,17 @@ import { fileURLToPath } from "node:url";
 import semanticRelease from "semantic-release";
 
 import {
+  analyzeCommits,
+  assertMainHead,
   buildNotes,
   commitReleaseType,
   decideReleaseType,
+  gateExpectations,
   parseHeader,
   repositoryWebUrl,
   verifyRelease,
 } from "./plugin.mjs";
+import { assetNames, buildAssets, recoverRelease, releaseNotes } from "./recover.mjs";
 
 const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugin.mjs");
 const CLOSED = { allow_1_0_0: false };
@@ -97,22 +101,22 @@ describe("verifyRelease", () => {
   test("weigert 1.0.0 zonder allow_1_0_0", () => {
     withPolicy(CLOSED);
     assert.throws(
-      () => verifyRelease({}, { cwd, lastRelease: { version: "0.3.0" }, nextRelease: { version: "1.0.0" } }),
+      () => verifyRelease({}, { cwd, env: {}, lastRelease: { version: "0.3.0" }, nextRelease: { version: "1.0.0" } }),
       /allow_1_0_0/,
     );
   });
   test("staat 1.0.0 toe met allow_1_0_0", () => {
     withPolicy(OPEN);
-    verifyRelease({}, { cwd, lastRelease: { version: "0.3.0" }, nextRelease: { version: "1.0.0" } });
+    verifyRelease({}, { cwd, env: {}, lastRelease: { version: "0.3.0" }, nextRelease: { version: "1.0.0" } });
   });
   test("weigert een release zonder eerdere tag (semantic-release zou met 1.0.0 beginnen)", () => {
     withPolicy(CLOSED);
-    assert.throws(() => verifyRelease({}, { cwd, lastRelease: {}, nextRelease: { version: "1.0.0" } }), /v0\.1\.0/);
+    assert.throws(() => verifyRelease({}, { cwd, env: {}, lastRelease: {}, nextRelease: { version: "1.0.0" } }), /v0\.1\.0/);
   });
   test("weigert een ongeldige policy", () => {
     withPolicy({ allow_1_0_0: "ja" });
     assert.throws(
-      () => verifyRelease({}, { cwd, lastRelease: { version: "0.3.0" }, nextRelease: { version: "0.4.0" } }),
+      () => verifyRelease({}, { cwd, env: {}, lastRelease: { version: "0.3.0" }, nextRelease: { version: "0.4.0" } }),
       /allow_1_0_0/,
     );
   });
@@ -210,7 +214,7 @@ function scenario({ lastTag, commits, policy = CLOSED }) {
   return { base, work, remote };
 }
 
-async function dryRun(setup) {
+async function dryRun(setup, extraEnv = {}) {
   try {
     const result = await semanticRelease(
       {
@@ -221,7 +225,7 @@ async function dryRun(setup) {
         dryRun: true,
         ci: false,
       },
-      { cwd: setup.work, env: gitEnv(), stdout: sink(), stderr: sink() },
+      { cwd: setup.work, env: { ...gitEnv(), ...extraEnv }, stdout: sink(), stderr: sink() },
     );
     return result ? result.nextRelease.version : null;
   } finally {
@@ -252,6 +256,258 @@ describe("semantic-release dry-run op een testrepository", () => {
   });
 
   test("een tag op de kop geeft geen tweede release (geen dubbele tags)", async () => {
+    const setup = scenario({ lastTag: "v0.1.0", commits: ["feat: a"] });
+    git(setup.work, "tag", "v0.2.0");
+    git(setup.work, "push", "-q", "--tags", "origin", "main");
+    assert.equal(await dryRun(setup), null);
+  });
+});
+
+// --- koppeling met de releasegate (review R3/R4) ----------------------------
+
+const GATE_SHA = "a".repeat(40);
+const silent = { log() {} };
+
+describe("gateExpectations", () => {
+  test("buiten GitHub Actions zonder gegevens: geen eisen", () => {
+    assert.equal(gateExpectations({}), null);
+  });
+  test("in GitHub Actions zijn SHA en vorige tag verplicht", () => {
+    assert.throws(() => gateExpectations({ GITHUB_ACTIONS: "true" }), /PRIMOUS_GATE_SHA/);
+    assert.throws(
+      () => gateExpectations({ GITHUB_ACTIONS: "true", PRIMOUS_GATE_SHA: "abc", PRIMOUS_GATE_LAST_TAG: "v0.1.0" }),
+      /ongeldig/,
+    );
+    assert.deepEqual(
+      gateExpectations({ GITHUB_ACTIONS: "true", PRIMOUS_GATE_SHA: GATE_SHA, PRIMOUS_GATE_LAST_TAG: "" }),
+      { sha: GATE_SHA, lastTag: "" },
+    );
+  });
+});
+
+describe("één releasegrens en exact de goedgekeurde commit", () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "primous-gate-"));
+  after(() => rmSync(cwd, { recursive: true, force: true }));
+  execFileSync("mkdir", ["-p", path.join(cwd, "release")]);
+  writeFileSync(path.join(cwd, "release", "policy.json"), JSON.stringify(CLOSED));
+  const env = { PRIMOUS_GATE_SHA: GATE_SHA, PRIMOUS_GATE_LAST_TAG: "v0.2.0" };
+
+  test("analyzeCommits weigert als semantic-release een andere vorige release kiest dan de gate", () => {
+    assert.throws(
+      () =>
+        analyzeCommits({}, { cwd, env, commits: [{ message: "fix: a" }], lastRelease: { gitTag: "v0.3.0-rc.1" }, logger: silent }),
+      /releasegrens is niet eenduidig/,
+    );
+    assert.equal(
+      analyzeCommits({}, { cwd, env, commits: [{ message: "fix: a" }], lastRelease: { version: "0.2.0", gitTag: "v0.2.0" }, logger: silent }),
+      "patch",
+    );
+  });
+  test("verifyRelease weigert een andere commit dan de goedgekeurde", () => {
+    assert.throws(
+      () =>
+        verifyRelease({}, {
+          cwd,
+          env,
+          lastRelease: { version: "0.2.0" },
+          nextRelease: { version: "0.2.1", gitHead: "b".repeat(40) },
+          options: { repositoryUrl: "file:///bestaat-niet" },
+        }),
+      /releasegate keurde/,
+    );
+  });
+});
+
+describe("assertMainHead: main verandert tussentijds", () => {
+  test("slaagt zolang main op de goedgekeurde commit staat en weigert daarna", () => {
+    const setup = scenario({ lastTag: "v0.1.0", commits: ["fix: a"] });
+    try {
+      const sha = git(setup.work, "rev-parse", "HEAD");
+      const repositoryUrl = `file://${setup.remote}`;
+      assertMainHead({ repositoryUrl, sha, cwd: setup.work, env: gitEnv() });
+      // Een andere PR wordt intussen gemerged.
+      const other = path.join(setup.base, "other");
+      execFileSync("git", ["clone", "-q", setup.remote, other], { env: gitEnv() });
+      git(other, "commit", "-q", "--allow-empty", "-m", "feat: tussendoor");
+      git(other, "push", "-q", "origin", "main");
+      assert.throws(() => assertMainHead({ repositoryUrl, sha, cwd: setup.work, env: gitEnv() }), /niet meer de kop van main/);
+    } finally {
+      rmSync(setup.base, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("semantic-release met gegevens van de releasegate", () => {
+  test("andere vorige tag dan de gate: release geweigerd", async () => {
+    const setup = scenario({ lastTag: "v0.1.0", commits: ["feat: a"] });
+    const sha = git(setup.work, "rev-parse", "HEAD");
+    await assert.rejects(dryRun(setup, { PRIMOUS_GATE_SHA: sha, PRIMOUS_GATE_LAST_TAG: "v0.0.9" }), /niet eenduidig/);
+  });
+  test("andere commit dan de gate: release geweigerd", async () => {
+    const setup = scenario({ lastTag: "v0.1.0", commits: ["feat: a"] });
+    await assert.rejects(
+      dryRun(setup, { PRIMOUS_GATE_SHA: "c".repeat(40), PRIMOUS_GATE_LAST_TAG: "v0.1.0" }),
+      /releasegate keurde/,
+    );
+  });
+  test("overeenkomende gegevens: release 0.2.0", async () => {
+    const setup = scenario({ lastTag: "v0.1.0", commits: ["feat: a"] });
+    const sha = git(setup.work, "rev-parse", "HEAD");
+    assert.equal(await dryRun(setup, { PRIMOUS_GATE_SHA: sha, PRIMOUS_GATE_LAST_TAG: "v0.1.0" }), "0.2.0");
+  });
+});
+
+// --- herstel van een onvolledige release (review R5) --------------------------
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// Repository met de echte build-dist.sh en een tag v0.2.0 (alsof semantic-release
+// de tag al had gepusht voordat de upload mislukte).
+function taggedRepo() {
+  const base = mkdtempSync(path.join(tmpdir(), "primous-recover-"));
+  const work = path.join(base, "work");
+  execFileSync("git", ["init", "-q", "-b", "main", work], { env: gitEnv() });
+  execFileSync("mkdir", ["-p", path.join(work, "scripts"), path.join(work, "release")]);
+  execFileSync("cp", [path.join(ROOT, "scripts", "build-dist.sh"), path.join(work, "scripts")]);
+  execFileSync("cp", [path.join(ROOT, ".gitattributes"), path.join(ROOT, "bootstrap.sh"), work]);
+  writeFileSync(path.join(work, "release", "policy.json"), JSON.stringify({ ...CLOSED, changelog_history_until: "0.1.0" }));
+  git(work, "add", ".");
+  git(work, "commit", "-q", "-m", "chore: start");
+  git(work, "tag", "v0.1.0");
+  git(work, "commit", "-q", "--allow-empty", "-m", "feat: nieuw (#40)");
+  git(work, "tag", "v0.2.0");
+  git(work, "commit", "-q", "--allow-empty", "-m", "fix: na de tag");
+  return { base, work };
+}
+
+// Nep-API die de GitHub Releases-API nabootst en alle schrijfacties registreert.
+function fakeApi(releases, { failUpload } = {}) {
+  const calls = [];
+  let nextId = 100;
+  return {
+    calls,
+    releases,
+    async listReleases() {
+      return structuredClone(releases);
+    },
+    async createRelease(data) {
+      calls.push(["create", data.tag_name, data.draft]);
+      const release = { id: nextId++, tag_name: data.tag_name, draft: data.draft, assets: [], body: data.body };
+      releases.push(release);
+      return structuredClone(release);
+    },
+    async uploadAsset(release, name, content) {
+      calls.push(["upload", name]);
+      if (failUpload === name) throw new Error("upload mislukt");
+      const target = releases.find((r) => r.id === release.id);
+      target.assets.push({ id: nextId++, name, state: "uploaded", content: Buffer.from(content) });
+    },
+    async updateRelease(id, data) {
+      calls.push(["update", id, data]);
+      Object.assign(releases.find((r) => r.id === id), data);
+    },
+    async downloadAsset(asset) {
+      calls.push(["download", asset.name]);
+      return asset.content;
+    },
+  };
+}
+
+describe("herstel van een onvolledige release", () => {
+  const repo = taggedRepo();
+  after(() => rmSync(repo.base, { recursive: true, force: true }));
+  const built = buildAssets({ cwd: repo.work, tag: "v0.2.0", version: "0.2.0" });
+  const [archive, checksum] = assetNames("0.2.0");
+  const notes = () =>
+    releaseNotes({ cwd: repo.work, tag: "v0.2.0", previousTag: "v0.1.0", repositoryUrl: "https://github.com/SpirosK13/Primous" });
+  const run = (api, extra = {}) =>
+    recoverRelease({ api, tag: "v0.2.0", cwd: repo.work, logger: silent, build: buildAssets, notes, ...extra });
+
+  test("het archief wordt uit de getagde commit gebouwd, niet uit HEAD", () => {
+    assert.match(checksum, /\.sha256$/);
+    assert.ok(built.get(archive).length > 0);
+    assert.match(built.get(checksum).toString(), new RegExp(`${archive.replace(/\./g, "\\.")}\\n$`));
+  });
+
+  test("complete release: niets doen", async () => {
+    const api = fakeApi([
+      {
+        id: 1,
+        tag_name: "v0.2.0",
+        draft: false,
+        assets: [
+          { id: 2, name: archive, state: "uploaded", content: built.get(archive) },
+          { id: 3, name: checksum, state: "uploaded", content: built.get(checksum) },
+        ],
+      },
+    ]);
+    assert.equal((await run(api)).state, "complete");
+    assert.deepEqual(api.calls, []);
+  });
+
+  test("tag zonder GitHub Release: concept, beide assets, publiceren", async () => {
+    const api = fakeApi([]);
+    assert.equal((await run(api)).state, "recovered");
+    assert.deepEqual(
+      api.calls.map((c) => c.slice(0, 2)),
+      [["create", "v0.2.0"], ["upload", archive], ["upload", checksum], ["update", 100]],
+    );
+    assert.equal(api.releases[0].draft, false);
+    assert.match(api.releases[0].body, /nieuw \(#40\)/);
+    assert.doesNotMatch(api.releases[0].body, /na de tag/);
+    assert.match(api.releases[0].body, /achteraf compleet gemaakt/);
+    assert.ok(api.releases[0].assets[0].content.equals(built.get(archive)));
+  });
+
+  test("assetupload mislukt na tagcreatie: tweede run maakt de release compleet", async () => {
+    const api = fakeApi([], { failUpload: checksum });
+    await assert.rejects(run(api), /upload mislukt/);
+    assert.equal(api.releases[0].draft, true);
+    assert.deepEqual(api.releases[0].assets.map((a) => a.name), [archive]);
+    api.calls.length = 0;
+    const second = fakeApi(api.releases);
+    assert.equal((await run(second)).state, "recovered");
+    assert.deepEqual(
+      second.calls.map((c) => c.slice(0, 2)),
+      [["download", archive], ["upload", checksum], ["update", 100]],
+    );
+    assert.equal(second.releases[0].draft, false);
+    assert.equal((await run(fakeApi(second.releases))).state, "complete");
+  });
+
+  test("gepubliceerde release zonder controlesom: alleen die toevoegen", async () => {
+    const api = fakeApi([
+      { id: 1, tag_name: "v0.2.0", draft: false, assets: [{ id: 2, name: archive, state: "uploaded", content: built.get(archive) }] },
+    ]);
+    assert.equal((await run(api)).state, "recovered");
+    assert.deepEqual(api.calls.map((c) => c.slice(0, 2)), [["download", archive], ["upload", checksum]]);
+  });
+
+  test("afwijkende bestaande asset: stoppen zonder iets te wijzigen", async () => {
+    const api = fakeApi([
+      { id: 1, tag_name: "v0.2.0", draft: true, assets: [{ id: 2, name: archive, state: "uploaded", content: Buffer.from("anders") }] },
+    ]);
+    await assert.rejects(run(api), /wijkt af/);
+    assert.deepEqual(api.calls, [["download", archive]]);
+  });
+
+  test("dry-run: alleen melden", async () => {
+    const api = fakeApi([]);
+    assert.deepEqual(await run(api, { dryRun: true }), { state: "incomplete", missing: [archive, checksum], dryRun: true });
+    assert.deepEqual(api.calls, []);
+  });
+
+  test("meerdere releases voor één tag of een ongeldige tag: stoppen", async () => {
+    const api = fakeApi([
+      { id: 1, tag_name: "v0.2.0", draft: true, assets: [] },
+      { id: 2, tag_name: "v0.2.0", draft: true, assets: [] },
+    ]);
+    await assert.rejects(run(api), /2 releases/);
+    await assert.rejects(run(fakeApi([]), { tag: "v0.2.0-rc.1" }), /ongeldige release-tag/);
+    assert.deepEqual(api.calls, []);
+  });
+
+  test("semantic-release maakt bij een bestaande tag zelf niets opnieuw (daarom dit herstel)", async () => {
     const setup = scenario({ lastTag: "v0.1.0", commits: ["feat: a"] });
     git(setup.work, "tag", "v0.2.0");
     git(setup.work, "push", "-q", "--tags", "origin", "main");

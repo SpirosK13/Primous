@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: ShellCheck op scripts, tests en mocks
         run: |
           mapfile -t files < <(git ls-files '*.sh' '*.bash' '*.bats' 'tests/mocks/*')
@@ -28,6 +30,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: shfmt installeren
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shfmt
       - name: Opmaak controleren (instellingen uit .editorconfig)
@@ -41,6 +45,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: bats installeren
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -58,6 +64,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Firewallregels laden met echte nftables en CIS-controles uitvoeren
         # In een aparte netwerk-namespace: het netwerk van de runner blijft ongemoeid.
         run: |

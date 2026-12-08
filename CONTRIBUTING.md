@@ -125,18 +125,33 @@ automatisch (issue [#4](https://github.com/SpirosK13/Primous/issues/4), besluit 
    commitbericht op `main`.
 2. Na afloop van de workflows op `main` start de workflow *Release*
    ([`.github/workflows/release.yml`](.github/workflows/release.yml)). De job `gate`
-   controleert dat de commit nog de kop van `main` is en dat alle vereiste controles
-   precies op die commit zijn geslaagd ([releasegate](docs/TESTING.md#releasegate)).
-   Zo niet, dan volgt geen release.
-3. De job `release` draait [semantic-release](https://semantic-release.gitbook.io/) op
-   die commit. Uit de titels van de commits sinds de vorige tag volgt het releasetype;
-   is dat er, dan maakt semantic-release de tag `vX.Y.Z` op exact die commit, de GitHub
-   Release met release notes en het distributiearchief `primous-X.Y.Z.tar.gz` (met
-   `VERSION`) plus SHA-256-controlesom.
+   bepaalt de vorige release-tag en controleert dat de commit nog de kop van `main` is
+   en dat alle vereiste controles precies op die commit, uit de verwachte workflows,
+   zijn geslaagd ([releasegate](docs/TESTING.md#releasegate)). Zo niet, dan volgt geen
+   release.
+3. De job `release` maakt eerst een eventueel half gelukte vorige release compleet
+   (zie [Herstel](#herstel-van-een-onvolledige-release)) en draait daarna
+   [semantic-release](https://semantic-release.gitbook.io/) op die commit. Uit de
+   titels van de commits sinds de vorige tag volgt het releasetype; is dat er, dan
+   maakt semantic-release de tag `vX.Y.Z` op exact die commit, de GitHub Release met
+   release notes en het distributiearchief `primous-X.Y.Z.tar.gz` (met `VERSION`) plus
+   SHA-256-controlesom.
 
 Er wordt **niets naar `main` geschreven** en er is geen andere credential dan
 `GITHUB_TOKEN` (`contents: write` alleen in de job `release`). Gelijktijdige releases
 worden voorkomen met `concurrency`; een bestaande tag wordt nooit opnieuw gemaakt.
+
+**Eén releasegrens.** De gate en semantic-release kiezen de vorige release op dezelfde
+manier: de hoogste tag `vMAJOR.MINOR.PATCH` (zonder prerelease of build-metadata) in de
+historie van de commit. De releaseplugin weigert de release als semantic-release toch
+een andere vorige release kiest, of een andere commit wil publiceren dan de gate heeft
+goedgekeurd.
+
+**Main verandert tijdens de release.** De releaseplugin controleert vlak vóór het
+aanmaken van de tag opnieuw dat de goedgekeurde commit de kop van `main` is. Tussen die
+controle en de tagpush blijven enkele seconden waarin een andere merge kan landen; de
+tag staat dan nog steeds op de goedgekeurde commit, alleen is die niet meer de nieuwste.
+Een absolute atomiciteitsgarantie geeft GitHub hiervoor niet.
 
 ### Versie-impact
 
@@ -175,13 +190,35 @@ weigert de releaseplugin iedere `1.x`-versie.
 Wijzigt een release `bootstrap.sh` of `files/`, dan vereist de releasegate een geslaagde
 echte CIS-integratietest op de te publiceren commit: start na de merge *Actions →
 Integratie CIS (Ubuntu Pro) → Run workflow* op `main` met modus `fix`. Na een geslaagde
-run start de workflow *Release* vanzelf opnieuw. Onbeoordeelde PR-code krijgt nooit het
-Ubuntu Pro-token (zie [SECURITY.md](SECURITY.md)).
+run start de workflow *Release* vanzelf opnieuw. De CIS-integratietest draait alleen op
+`main` en krijgt het Ubuntu Pro-token alleen via de beschermde environment `ubuntu-pro`
+(zie [GitHub-instellingen](#github-instellingen) en [SECURITY.md](SECURITY.md)).
+
+### Herstel van een onvolledige release
+
+Mislukt na het pushen van de tag het maken van de GitHub Release of het uploaden van
+het archief, dan ziet semantic-release de tag bij een volgende run als bestaande
+release. Daarom draait de job `release` eerst
+[`release/recover.mjs`](release/recover.mjs) voor de vorige release-tag:
+
+- ontbreekt de release, dan wordt hij als concept aangemaakt met release notes, worden
+  de assets geüpload en wordt hij gepubliceerd; een concept of ontbrekende assets worden
+  aangevuld;
+- het archief wordt reproduceerbaar opnieuw gebouwd uit precies de getagde commit; een
+  al aanwezige asset moet byte voor byte gelijk zijn, anders stopt het herstel zonder
+  iets te wijzigen;
+- de tag wordt nooit aangemaakt, verplaatst of verwijderd; een complete release wordt
+  niet aangeraakt, dus het herstel is herhaalbaar.
+
+Handmatig herstarten: *Actions → Release → Run workflow* op `main` met dry-run uit (zie
+hieronder). Stopt het herstel met een afwijkende asset, onderzoek dan handmatig; wijzig
+of verwijder beschermde tags niet.
 
 ### Dry-run
 
-*Actions → Release → Run workflow* op `main` draait standaard als dry-run: de gate en
-semantic-release bepalen versie en release notes, maar maken geen tag of release.
+*Actions → Release → Run workflow* op `main` draait standaard als dry-run: de gate,
+het herstel en semantic-release bepalen wat er zou gebeuren, maar maken geen tag of
+release en wijzigen niets.
 
 ## GitHub-instellingen
 
@@ -195,8 +232,33 @@ controleert ze onder **Settings** van de repository.
 | Merge-methode | Settings → General → Pull Requests | alleen *Allow squash merging*, standaardcommitbericht met de PR-titel als titel |
 | Branches opruimen | Settings → General → Pull Requests | *Automatically delete head branches* aan |
 | Ruleset `main` | Settings → Rules → Rulesets | PR verplicht, alleen squash, lineaire historie, geen verwijdering of force push, verplichte checks (zie hieronder), geen bypass |
-| Ruleset `tags` | Settings → Rules → Rulesets | `refs/tags/v*`: geen verwijdering, wijziging of force push; het aanmaken van tags beperken tot het releasemechanisme volgt in issue #5 |
+| Ruleset `tags` | Settings → Rules → Rulesets | `refs/tags/v*`: geen verwijdering, wijziging of force push; het aanmaken van tags beperken tot het releasemechanisme volgt in issue #5 (zie [Tagbescherming](#tagbescherming-en-github_token)) |
+| Environment `ubuntu-pro` | Settings → Environments | *Deployment branches and tags*: alleen `main`; secret `PRO_TOKEN` staat hier en **niet** als repository-secret |
 | Private vulnerability reporting | Settings → Security | ingeschakeld (zie [SECURITY.md](SECURITY.md)) |
+
+### Environment `ubuntu-pro` (Ubuntu Pro-token)
+
+De CIS-integratietest gebruikt de environment `ubuntu-pro`. De branchbeperking van de
+environment is de eigenlijke beveiligingsgrens: een gewijzigde workflow op een andere
+branch krijgt het token dan niet, ook niet als hij de `if`-controle weglaat. Instellen:
+
+1. Settings → Environments → *New environment* `ubuntu-pro` (of de bestaande openen).
+2. *Deployment branches and tags* → *Selected branches and tags* → regel `main`.
+3. *Environment secrets* → *Add secret* `PRO_TOKEN` met het Ubuntu Pro-token.
+4. Settings → Secrets and variables → Actions → verwijder het **repository**-secret
+   `PRO_TOKEN`.
+
+**Controleren:** start de workflow op een andere branch: de job wordt geweigerd. Op
+`main` werkt hij zoals voorheen.
+
+### Tagbescherming en `GITHUB_TOKEN`
+
+Issue #4 levert het releasemechanisme; het afdwingen dat alleen dat mechanisme
+`v*`-tags mag aanmaken (*Restrict creations*) is issue
+[#5](https://github.com/SpirosK13/Primous/issues/5). De huidige Ruleset `tags` beperkt het
+aanmaken nog niet. Of *Restrict creations* samengaat met uitsluitend `GITHUB_TOKEN`
+(besluit B2) is nog niet aangetoond; zie de rapportage in PR #29. De beveiliging wordt
+niet versoepeld zonder besluit van de maintainer.
 
 ### Verplichte statuschecks voor `main`
 
