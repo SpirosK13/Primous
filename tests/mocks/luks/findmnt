@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Testdouble (alleen voor tests/luks.bats): nep-findmnt. Geeft de bron van / of /boot uit
+# ../state/luks/findmnt_root en findmnt_boot (ontbreekt het bestand: exitcode 1).
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+state="$here/state/luks"
+{
+    printf 'findmnt'
+    printf ' %s' "$@"
+    printf '\n'
+} >>"$here/calls.log"
+target="${*: -1}"
+if [[ "$target" == "/" && -f "$state/findmnt_root" ]]; then
+    cat "$state/findmnt_root"
+elif [[ "$target" == "/boot" && -f "$state/findmnt_boot" ]]; then
+    cat "$state/findmnt_boot"
+else
+    exit 1
+fi

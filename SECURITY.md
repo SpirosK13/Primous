@@ -55,5 +55,10 @@ behandeld.
 - De huidige firewall staat alle nieuwe uitgaande verbindingen toe. Een strikt
   default-deny-beleid voor uitgaand verkeer is gepland in
   [#9](https://github.com/SpirosK13/Primous/issues/9).
+- Een interactieve wijziging van de LUKS-passphrase van het systeemvolume is **gepland** in
+  [#20](https://github.com/SpirosK13/Primous/issues/20) en nog niet beschikbaar. Een
+  LUKS-headerback-up blijft met de oude passphrase bruikbaar en is daarom even gevoelig als
+  die passphrase; zie
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#module-luks-luks-passphrase-van-het-systeemvolume-20).
 
 Zie [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) voor de geplande beveiligingsarchitectuur.

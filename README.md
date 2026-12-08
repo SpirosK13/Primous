@@ -137,6 +137,8 @@ een pull request.
 - Het profiel ligt vast: Primous past altijd het volledige profiel
   `cis_level1_workstation` toe, zonder tailoring.
 - Na de hardening is een herstart nodig.
+- Het interactief wijzigen van de LUKS-passphrase van het systeemvolume is **gepland**
+  ([#20](https://github.com/SpirosK13/Primous/issues/20)) en nog niet beschikbaar.
 
 ## Documentatie
 

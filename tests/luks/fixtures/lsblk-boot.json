@@ -1,0 +1,20 @@
+{
+   "blockdevices": [
+      {
+         "name": "nvme0n1p2",
+         "path": "/dev/nvme0n1p2",
+         "type": "part",
+         "fstype": "ext4",
+         "uuid": "a1b2c3d4-e5f6-4711-8899-aabbccddeeff",
+         "children": [
+            {
+               "name": "nvme0n1",
+               "path": "/dev/nvme0n1",
+               "type": "disk",
+               "fstype": null,
+               "uuid": null
+            }
+         ]
+      }
+   ]
+}

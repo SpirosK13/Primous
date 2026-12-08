@@ -301,6 +301,93 @@ De volledige tekst van de besluiten staat in Epic #6.
 | Versiebeheer en releases | [#4](https://github.com/SpirosK13/Primous/issues/4) |
 | Rulesets en Actions-beleid | [#5](https://github.com/SpirosK13/Primous/issues/5) |
 
+### Module `luks`: LUKS-passphrase van het systeemvolume (#20)
+
+> **Voorbereid, niet beschikbaar op `main`.** `modules/luks.sh` staat op de voorbereidende
+> branch `feat/issue-20-luks` en is nog niet in `bootstrap.sh` opgenomen. Requirements:
+> issue [#20](https://github.com/SpirosK13/Primous/issues/20). Interfaces:
+> [INTERFACES.md](INTERFACES.md#luks-eigenaar-20).
+
+Werking (runtimestap 16, na de hardening en de locale-/toetsenbordvalidatie, vóór de
+eindaudit). Iedere stap stopt bij twijfel; er wordt nooit automatisch teruggedraaid.
+
+1. **Trigger.** Alleen op expliciet verzoek en uitsluitend interactief. Zonder verzoek
+   roept de module `cryptsetup` niet eens aan; `--yes` laat LUKS ongemoeid; een verzoek met
+   `--yes` of zonder terminal wordt geweigerd (preflight, exitcode 3).
+2. **Systeemvolume (T14, alleen lezen).** `findmnt` geeft de bron van `/`; `lsblk -J -s`
+   volgt de keten omlaag. Vereist: een lineaire keten met precies één `crypt`-laag, daaronder
+   één `crypto_LUKS`-apparaat; `cryptsetup status` noemt hetzelfde apparaat en type
+   LUKS1/LUKS2; `isLuks` slaagt op het apparaat (geen losse header); de LUKS-UUID is gelijk in
+   `lsblk`, `cryptsetup luksUUID` en precies één regel in `/etc/crypttab`; `/boot` is een
+   aparte, onversleutelde partitie. Andere schijven worden nooit aangeraakt.
+3. **Niet ondersteund (weigeren):** LUKS2-tokens (TPM2, FIDO2, PKCS#11, `systemd-recovery`,
+   snapd/secboot), crypttab-opties voor tokens, keyscripts of een losse header, vertakte
+   opslag (meerdere PV's), meerdere dm-crypt-lagen en cryptsetup ouder dan 2.4.
+4. **Toetsenbord.** Via de controle-interface `locale_keyboard_initramfs_check` van #15
+   (console/initramfs gelijk aan de gevalideerde indeling). Zolang #15 die niet levert,
+   weigert de module de wijziging als `not_implemented`.
+5. **Oude passphrase** verborgen invoeren (maximaal drie pogingen) en per actief keyslot
+   testen met `cryptsetup open --test-passphrase --key-slot N --key-file -`. Alleen exitcode
+   0 (past) en 2 (past niet) zijn eenduidig; iedere andere code stopt. Precies één slot moet
+   passen; past de passphrase op meerdere slots, dan stopt de module (ambigu).
+6. **Nieuwe passphrase** verborgen invoeren met bevestiging: niet leeg, maximaal 512 tekens,
+   alleen afdrukbare ASCII (toetsenbordrisico in de initramfs), niet gelijk aan de oude en
+   mag geen bestaand slot openen.
+7. **Headerback-up** (verplicht, vóór iedere schrijfactie): `luksHeaderBackup` naar
+   `luks-header-<UUID>-<run-id>.img` in een root-only map (`0700`), bestand `0400`, nooit
+   overschrijven; daarna gecontroleerd (grootte, `isLuks`, UUID). Standaardmap:
+   `/var/lib/primous/luks-header/`, buiten de generieke back-ups van #10; bij voorkeur een
+   expliciet opgegeven extern medium. Het rapport bevat alleen pad en grootte.
+8. **Toevoegen** in het eerste vrije slot, versieafhankelijk (feature op `cryptsetup
+   --version`, niet op de Ubuntu-versie): vanaf 2.6 `luksAddKey --key-slot OUD --new-key-slot
+   NIEUW --key-file /dev/fd/3 --new-keyfile /dev/fd/4`; op 2.4 (Ubuntu 22.04)
+   `luksAddKey --key-slot NIEUW --key-file /dev/fd/3 APPARAAT /dev/fd/4`. Passphrases gaan
+   alleen via anonieme pipes, zonder afsluitend regeleinde.
+9. **Verifiëren:** de nieuwe passphrase moet keyslot NIEUW openen, en alle andere slots
+   moeten byte-gelijk zijn aan de momentopname van vóór de wijziging. Mislukt dat, dan blijft
+   het oude slot staan en meldt de module wat handmatig te controleren is.
+10. **Verwijderen:** alleen het eenduidig bepaalde oude slot met `luksKillSlot --key-file
+    /dev/fd/3` (de nieuwe passphrase als resterende sleutel), en alleen als het geverifieerde
+    nieuwe slot overblijft (`luksKillSlot` waarschuwt zelf niet bij invoer via stdin).
+    Daarna opnieuw verifiëren en vergelijken. Recovery-slots zonder token blijven altijd
+    staan, omdat alleen het slot van de oude passphrase wordt verwijderd.
+
+Bronnen en onderbouwing: het vooronderzoek bij #20 (cryptsetup-manpages en release notes
+2.6.0/2.7.0, systemd-cryptenroll, Subiquity).
+
+**Integratie in de orchestrator (open, eigenaar #7):**
+
+- In `CHAIN` van `bootstrap.sh` de regel `luks gepland #20 full` wijzigen in
+  `luks module #20 full` (na `password`, vóór `cis_audit`). De test *modulecontract: iedere
+  module staat in de keten en omgekeerd* in `tests/bootstrap.bats` eist dat zodra
+  `modules/luks.sh` bestaat; deze branch wijzigt `bootstrap.sh` niet (eigendom #7), dus die
+  test faalt tot deze regel is aangepast.
+- Opties `--change-luks-passphrase` (zet `PRIMOUS_LUKS_CHANGE=1`) en
+  `--luks-header-backup-dir DIR` (zet `PRIMOUS_LUKS_BACKUP_DIR`) toevoegen aan het
+  argumentenparsen en `--help`; als `readonly` exporteren vóór de eerste module.
+- #15 levert `locale_keyboard_initramfs_check` (retour 0 als console- en
+  initramfs-indeling overeenkomen met de gevalideerde indeling; stdout: de indeling).
+- `lib/log.sh` en `lib/py/report.py` (#11): tot die er zijn, logt de module via
+  `lib/core.sh` en worden controles alleen gelogd.
+
+**Beslispunten (M):**
+
+- **(M-LK1)** Opslag van de headerback-up: lokaal standaard toegestaan met waarschuwing, of
+  een extern medium verplicht? Gekozen: lokaal toegestaan (root-only), extern aanbevolen.
+- **(M-LK2)** Bewaarbeleid: Primous verwijdert headerback-ups nooit. De back-up blijft met
+  de **oude** passphrase bruikbaar om het volume te ontsleutelen; veilig verwijderen is op
+  SSD/journaling niet te garanderen. Wie verwijdert, wanneer en hoe, beslist de maintainer.
+- **(M-LK3)** LUKS2-tokens (TPM2/FIDO2/PKCS#11/recovery) en snapd-FDE: nu altijd weigeren.
+  Alternatief: alleen passphrase-slots zonder token wijzigen en tokenslots behouden.
+- **(M-LK4)** Nieuwe passphrase: alleen afdrukbare ASCII, geen minimale sterkte. Is een
+  sterktebeleid gewenst?
+- **(M-LK5)** `update-initramfs` voert deze module nooit uit; de toetsenbordindeling in de
+  initramfs is eigendom van #15.
+- **(M-LK6)** Een passphrase die op meerdere slots past: altijd stoppen (gekozen).
+- **(M-LK7)** GRUB-ontgrendeling (`/boot` op het versleutelde volume): niet ondersteund,
+  omdat GRUB een eigen (Amerikaanse) toetsenbordindeling gebruikt.
+- **(M-LK8)** `mod_luks_requires` noemt `cis`; de volgorde na #15 legt de orchestrator vast.
+
 ### Buiten scope
 
 Het toekomstige platform zelf, serverprofielen, andere distributies, een algemeen

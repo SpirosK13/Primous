@@ -160,3 +160,49 @@ herstarten en het dagelijkse werk controleren.
   als voorwaarde voor een release.
 - **Moduletests**: elk functioneel issue van Epic [#6](https://github.com/SpirosK13/Primous/issues/6)
   levert eigen positieve en negatieve tests.
+
+### LUKS-passphrase (#20)
+
+> **Voorbereid op branch `feat/issue-20-luks`.** Niet beschikbaar op `main`.
+
+**Unittests** (`tests/luks.bats`, draaien in de check `bats`): `modules/luks.sh` met
+testdoubles: nep-`cryptsetup`, -`lsblk` en -`findmnt` (`tests/mocks/luks/`) op een
+gesimuleerd volume, JSON-fixtures van `lsblk` (`tests/luks/fixtures/`) en stubs voor
+`lib/log.sh`, `lib/py/report.py` en de toetsenbordcontrole van #15 (`tests/luks/`). De
+setup controleert dat binnen de sandbox alleen de mocks bereikbaar zijn. Gedekt: contract;
+geen verzoek, `--yes`, geen terminal; geslaagde wijziging met LUKS2 en cryptsetup 2.7, 2.6
+en 2.4 (oude `luksAddKey`-syntaxis), LUKS1 (tekstuele `luksDump`), LUKS direct onder `/`,
+oude passphrase in een ander slot; volgorde back-up → toevoegen → verifiëren → verwijderen;
+recovery-slot behouden; verkeerde oude passphrase, ambiguïteit (zelfde passphrase in twee
+slots), onverwachte cryptsetup-fout; ongeldige nieuwe passphrase (afwijkend, leeg,
+niet-ASCII, gelijk aan oud of aan een ander slot); volle slots (LUKS1, LUKS2, keyslotgebied);
+tokens en crypttab-opties; vertakte, onversleutelde of dubbel versleutelde root, `/boot`
+niet apart of versleuteld, afwijkend apparaat, losse header, afwijkende UUID, te oude
+cryptsetup; ontbrekende of afwijkende toetsenbordcontrole; headerback-up (rechten,
+externe map, symlink, bestaand bestand, mislukte of onbruikbare back-up); foutinjectie bij
+toevoegen, verificatie, onverwachte wijziging van een ander slot en verwijderen (oud slot
+blijft, niets wordt automatisch teruggedraaid). Secretafscherming: geen passphrase in argv
+of omgeving van `cryptsetup`, het log, het rapport, de uitvoer of de headerback-up.
+
+**Gepland, VM-scenario's via [#25](https://github.com/SpirosK13/Primous/issues/25)**
+(22.04 met cryptsetup 2.4 en 24.04 met 2.7, nog niet uitvoerbaar):
+
+1. **Slotlogica op loopback-LUKS** (wegwerp-VM, nooit op de host): `truncate` + `losetup` +
+   `luksFormat --type luks1|luks2`, met de echte `cryptsetup`: verkeerde oude passphrase,
+   dezelfde passphrase in twee slots, alle 8 LUKS1-slots gevuld, een recovery-slot zonder
+   token, een `systemd-tpm2`-token (weigering), foutinjectie door het proces na
+   `luksAddKey` af te breken (oude én nieuwe passphrase openen het volume; geen verlies van
+   toegang). Na iedere run `luksDump` vergelijken met de momentopname.
+2. **Echt versleuteld systeemvolume:** Subiquity-autoinstall `layout: lvm` met `password`
+   (optioneel `recovery-key: yes`), aparte `/boot`. Passphrase wijzigen via een pty
+   (expect), daarna herstarten en ontgrendelen via de seriële console met de nieuwe
+   passphrase; de oude passphrase moet geweigerd worden, de recovery key moet nog werken.
+3. **Toetsenbord:** met de indeling `us` (intl) uit #15 een passphrase met tekens die tussen
+   indelingen verschillen (bijv. `@`, `"`, `y/z`) laten ontgrendelen; controleren dat de
+   module weigert als de initramfs-indeling afwijkt.
+4. **Headerback-up:** `cryptsetup isLuks` en `luksDump --header` op de back-up; aantonen
+   dat de oude passphrase de back-up nog opent (gevoeligheid) en dat rechten `0400`/`0700`
+   zijn.
+5. **Weigeringen:** `--yes`, geen terminal, TPM-backed FDE (Ubuntu `hybrid`-layout) en een
+   tweede versleutelde schijf (alleen het systeemvolume mag geselecteerd worden; de andere
+   schijf blijft byte-gelijk).
