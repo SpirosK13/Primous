@@ -237,6 +237,9 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   blijft van de volgorde. `secure_init_run` geeft 0 alleen na vastgestelde
   NTS-synchronisatie en hervalidatie; anders 1 (kritiek, de run stopt).
 - Module `nts` (`modules/nts.sh`) is de definitieve NTS-configuratie na de CIS-baseline.
+- In `CHAIN` van `bootstrap.sh` zijn `netprep` en `nts` van type `module`. Zolang de
+  interfaces van #10, #14, #17 en #21 ontbreken, falen ze gesloten (`not_implemented`,
+  niet-nul); een volledige run stopt dan bij `netprep`, vóór Pro en updates.
 - Initiële interfaces die `secure_init_run` gebruikt:
 
   | Functie | Eigenaar | Contract |
@@ -351,7 +354,7 @@ Verfijning door #7 (geïmplementeerd in `lib/lock.sh`):
   ingevoerd).
 - **(M4)** `--skip-cis` is nu een verouderde alias van `--module packages`; wanneer de optie
   definitief verdwijnt (breaking change), in afstemming met #25.
-- **(M5)** Geplande fasen in de keten (o.a. `netprep` van #18) melden nu `not_implemented`
+- **(M5)** Geplande fasen in de keten (o.a. `config` van #14) melden nu `not_implemented`
   zonder de volledige run te laten falen. Alternatief: de volledige run faalt tot alle
   fasen zijn geïntegreerd (dan is de bootstrap tot die tijd onbruikbaar).
 - **(M6)** `--audit-only` voert nu Pro-koppeling, apt-updates en USG-installatie uit (zoals

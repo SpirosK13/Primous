@@ -21,6 +21,12 @@
 NTS_CHRONY_CONF=/etc/chrony/chrony.conf
 
 nts__path() {
+    # Binnen bootstrap.sh core_path van #7 (gevalideerde testcontext); daarbuiten (losse
+    # unittests van deze bibliotheek) hetzelfde gedrag op basis van PRIMOUS_TEST_ROOT.
+    if declare -F core_path >/dev/null; then
+        printf '%s' "$(core_path "$1")"
+        return
+    fi
     printf '%s%s' "${PRIMOUS_TEST_ROOT:-}" "$1"
 }
 

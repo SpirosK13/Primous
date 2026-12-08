@@ -77,13 +77,15 @@ eigenaar-issue maakt van zijn geplande fase een module bij de integratie.
 | 1 | `config` | gepland | [#14](https://github.com/SpirosK13/Primous/issues/14) | `not_implemented` | — |
 | 2 | `preflight` | module | #7 | ja | ja |
 | 3 | `backup` | gepland | [#10](https://github.com/SpirosK13/Primous/issues/10) | `not_implemented` | — |
-| 4 | `netprep` | gepland | [#18](https://github.com/SpirosK13/Primous/issues/18) | `not_implemented` | — |
+| 4 | `netprep` | module (voorbereidend, faalt gesloten) | [#18](https://github.com/SpirosK13/Primous/issues/18) | ja | — |
 | 5 | `pro` | module | #7 | ja | ja |
 | 6 | `packages` | module | #7 | ja | ja |
 | 7 | `usg` | module | [#8](https://github.com/SpirosK13/Primous/issues/8) | ja | ja |
 | 8 | `cis` | module | #8 | ja | — |
 | 9 | `cis_baseline` | gepland | #8 | `not_implemented` | — |
-| 10–15 | `locale`, `fqdn`, `dns`, `nts`, `apt_sources`, `auto_updates` | gepland | #15, #16, #17, #18, #21, #22 | `not_implemented` | — |
+| 10–12 | `locale`, `fqdn`, `dns` | gepland | #15, #16, #17 | `not_implemented` | — |
+| 13 | `nts` | module (voorbereidend, faalt gesloten) | #18 | ja | — |
+| 14–15 | `apt_sources`, `auto_updates` | gepland | #21, #22 | `not_implemented` | — |
 | 16 | `firewall` | module | [#9](https://github.com/SpirosK13/Primous/issues/9) | ja | — |
 | 17–18 | `password`, `luks` | gepland | [#19](https://github.com/SpirosK13/Primous/issues/19), [#20](https://github.com/SpirosK13/Primous/issues/20) | `not_implemented` | — |
 | 19 | `cis_audit` | module | #8 | ja | ja |
@@ -102,11 +104,11 @@ afzonderlijke baseline-audit en de vergelijking per regel zijn gepland in #8. Er
 USG-fix na de firewall.
 
 **Netwerkvoorbereiding (beslispunt M5).** De fase `netprep` staat op de juiste plaats in
-de keten (vóór Pro en updates), maar is nog niet geïntegreerd. Ze meldt
-`not_implemented` en houdt de run nu niet tegen; anders zou de bestaande, werkende
-bootstrap onbruikbaar worden tot #18 klaar is. Er is geen vervangende of onbeveiligde
-netwerklogica. Zodra #18 de module levert, stopt een mislukte netwerkvoorbereiding de run
-vóór Pro en updates, zoals het modulecontract voorschrijft.
+de keten (vóór Pro en updates). Op de voorbereidende branch van #18 is ze een module
+(`modules/netprep.sh`, zie [NTS.md](NTS.md)); de modules `netprep` en `nts` falen
+gesloten met `not_implemented` zolang de interfaces van #10, #14, #17 en #21 ontbreken.
+Een volledige run stopt daar dan vóór Pro en updates, zoals het modulecontract
+voorschrijft. Er is geen vervangende of onbeveiligde netwerklogica.
 
 ### Modules
 
