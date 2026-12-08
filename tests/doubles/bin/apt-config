@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Testdubbel voor apt-config: alleen `dump`, met de inhoud van MOCK_APT_CONFIG_DUMP
+# (moduletests #22). Leest nooit de APT-configuratie van de host.
+set -euo pipefail
+if [[ "${1:-}" == dump && -n "${MOCK_APT_CONFIG_DUMP:-}" ]]; then
+    cat -- "$MOCK_APT_CONFIG_DUMP"
+    exit 0
+fi
+printf 'apt-config-testdubbel: niet ondersteund: %s\n' "$*" >&2
+exit 100

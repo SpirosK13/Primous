@@ -201,6 +201,82 @@ bijwerkingen. `<id>` bestaat uit kleine letters, cijfers en `_`.
   `/var/lib/primous/pending-revalidation` en voert die uit via een systemd-oneshot-dienst;
   die gebruikt dezelfde `validate`-functies en de lock `primous`.
 
+## Automatische beveiligingsupdates (eigenaar #22)
+
+> **Voorbereidende branch** `feat/issue-22-updates` (issue
+> [#22](https://github.com/SpirosK13/Primous/issues/22)); niet beschikbaar op `main`.
+> Hangt af van het pakketbronbeleid van #21 (`policy/apt-sources.json`, branch
+> `feat/issue-21-apt`); zonder dat bestand is de origincontrole kritiek
+> (`not_implemented`).
+
+- Beleid in Git: `policy/unattended-upgrades.json` (origins per release, beheerde
+  bestanden, lockpad, timers). Netwerkbestemmingen: `policy/network/updates.json`
+  (`security.ubuntu.com`, `esm.ubuntu.com`; `archive.ubuntu.com` omdat `apt-daily` de
+  pakketlijsten van alle bronnen ververst).
+- Module `modules/updates.sh` volgens het modulecontract; `mod_updates_requires` geeft
+  `apt` (#21).
+- Beheerde bestanden (inhoud exact uit `lib/py/updates_policy.py`; afwijking is drift):
+
+  | Bestand | Inhoud |
+  | --- | --- |
+  | `/etc/apt/apt.conf.d/52primous-unattended-upgrades` | `#clear` van `Allowed-Origins` en `Origins-Pattern`; alleen `origin=Ubuntu,label=Ubuntu,archive=<codenaam>-security,site=security.ubuntu.com` en de ESM-pockets `-infra-security`/`-apps-security` op `esm.ubuntu.com`; `Automatic-Reboot`, `Automatic-Reboot-WithUsers`, `InstallOnShutdown`, `DevRelease` en `Allow-downgrade` op `false`; `SyslogEnable` aan |
+  | `/etc/apt/apt.conf.d/21primous-periodic` | `APT::Periodic::Enable`, `Update-Package-Lists` en `Unattended-Upgrade` op `"1"` (dagelijks) |
+  | `/etc/systemd/system/apt-daily.service.d/50-primous-lock.conf` en idem voor `apt-daily-upgrade.service` | `ExecCondition`: ronde overslaan (exitcode 75) zolang de lock `primous` (`/run/primous/primous.lock`) bezet is; geen lockbestand of vrije lock: doorgaan |
+
+- `validate` controleert de **effectieve** configuratie via `apt-config dump` (alleen
+  lezen): geen `Allowed-Origins`, precies de origins uit het beleid, geen automatische
+  herstart, dagelijkse uitvoering. Verder: de origins staan in het pakketbronbeleid van
+  #21, de timers `apt-daily.timer` en `apt-daily-upgrade.timer` zijn ingeschakeld en
+  `unattended-upgrades` is geïnstalleerd. Bevestigd met de echte `apt-config` (APT
+  2.8.4) in een tijdelijke configuratiemap: `#clear` verwijdert de standaardorigins
+  van Ubuntu.
+- `lib/py/updates_policy.py` (`python3 -I`), alleen lezen. Subcommando's:
+  `managed-paths`, `timers`, `package` (NUL-gescheiden), `content --path P`,
+  `check-file --target P BESTAND` (validatiecommando voor `atomic_write`),
+  `audit [--dump BESTAND|-] [--apt-policy PAD]`, `drift` (driftinterface voor #12, zelfde
+  vorm als bij #21) en `policy-check [--network PAD]`. Exitcodes: 0 conform, 1 kritieke
+  bevinding of drift, 2 ongeldige invoer of niet-ondersteunde release.
+- Registratie bij #10: `managed-paths` geeft de vier beheerde bestanden; `apply`
+  registreert ieder bestand vóór het schrijven met `backup_register updates PAD`.
+- Configuratie (#14, [PR #31](https://github.com/SpirosK13/Primous/pull/31)):
+  `updates.security_updates` (`true`), `updates.regular_updates` (`false`) en
+  `updates.automatic_reboot` (`false`) worden via `config_get` gecontroleerd zodra die
+  geladen is; afwijking is een fout.
+- Integratiestatus: `apply` meldt `not_implemented` zonder `backup_register` en
+  `atomic_write` (#10) of als `unattended-upgrades` ontbreekt; `validate` meldt
+  `not_implemented` zonder `lib/py/report.py` (#11). Timers worden niet automatisch
+  ingeschakeld. Firewallverversing vóór `apt-daily*.service` is een integratiepunt van
+  #9.
+
+Beslispunten (#22); de huidige implementatie volgt steeds de voorzichtigste keuze:
+
+- **(M-APT4)** Release-pocket (`<codenaam>`) in unattended-upgrades. Nu: niet
+  toegestaan. Restrisico: een beveiligingsupdate die een nieuwe afhankelijkheid uit de
+  release-pocket nodig heeft, wordt overgeslagen tot de volgende volledige bootstrap.
+- **(M-APT5)** `ConditionACPower=true` van `apt-daily*.service`: Ubuntu-standaard
+  behouden; op batterij wordt een ronde overgeslagen.
+- **(M-SUM1)** Eigen `policy/network/updates.json` in plaats van hergebruik van
+  `apt.json`. Nu: eigen bestand (deelverzameling van #21 plus `archive.ubuntu.com`).
+- **(M-UPD1)** Herstartbehoefte na een automatische update (`/var/run/reboot-required`):
+  unattended-upgrades herstart nooit; detectie en melding tussen bootstrap-uitvoeringen
+  zijn eigendom van #24 en daar af te stemmen.
+- **(M-UPD2)** Dienstherstarts door `needrestart` tijdens unattended-upgrades: niet
+  gewijzigd; af te stemmen met #24 (herstartonderzoek M3).
+- **(M-UPD3)** ESM-legacy-pockets (`-infra-legacy-security`, `-apps-legacy-security`,
+  in de upstream-standaardconfiguratie van unattended-upgrades): nu niet toegestaan tot
+  verificatie op een VM (#25) en opname in het pakketbronbeleid van #21.
+- **(M-UPD4)** Gelijktijdigheid: unattended-upgrades slaat over zolang `primous` bezet
+  is; omgekeerd moet #7 bij eigen APT-aanroepen op de dpkg-lock wachten (bijv.
+  `DPkg::Lock::Timeout`). De `ExecCondition` houdt de lock heel kort vast; een
+  bootstrap die precies dan start, krijgt exitcode 4 (#7: wachten of opnieuw proberen).
+- **(M-UPD5)** Logging: unattended-upgrades logt in `/var/log/unattended-upgrades` en
+  de journal; opname in het logschema van #11 is nog niet besloten.
+- **(M-UPD6)** Automatisch installeren van `unattended-upgrades` en inschakelen van de
+  timers. Nu: niet automatisch (preflight weigert, `validate` kritiek).
+- **(M-UPD7)** `site=` in `Origins-Pattern` is in unattended-upgrades upstream bewezen
+  (commit `67e4294`); per Ubuntu-versie nog te testen op een VM (#25). Een onbekende
+  sleutel laat unattended-upgrades falen (fail closed).
+
 ## Secrets (eigenaar per secret: #7 Pro-token, #19 wachtwoord, #20 LUKS)
 
 - Secrets nooit in argumenten, omgevingsvariabelen van subprocessen, configuratie, logs of

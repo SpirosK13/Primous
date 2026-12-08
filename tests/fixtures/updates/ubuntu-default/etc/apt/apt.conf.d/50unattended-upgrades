@@ -1,0 +1,12 @@
+// Primous-testfixture: verkorte weergave van de Ubuntu-standaardinstellingen van
+// unattended-upgrades (alleen de waarden die #22 controleert).
+Unattended-Upgrade::Allowed-Origins {
+        "${distro_id}:${distro_codename}";
+        "${distro_id}:${distro_codename}-security";
+        "${distro_id}ESMApps:${distro_codename}-apps-security";
+        "${distro_id}ESM:${distro_codename}-infra-security";
+};
+Unattended-Upgrade::Package-Blacklist {
+};
+Unattended-Upgrade::DevRelease "auto";
+//Unattended-Upgrade::Automatic-Reboot "false";

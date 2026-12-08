@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "releases": {
+    "22.04": { "codename": "jammy" },
+    "24.04": { "codename": "noble" }
+  },
+  "origins": [
+    {
+      "id": "ubuntu-security",
+      "origin": "Ubuntu",
+      "label": "Ubuntu",
+      "archive": "{codename}-security",
+      "site": "security.ubuntu.com"
+    },
+    {
+      "id": "esm-infra",
+      "origin": "UbuntuESM",
+      "label": "UbuntuESM",
+      "archive": "{codename}-infra-security",
+      "site": "esm.ubuntu.com"
+    },
+    {
+      "id": "esm-apps",
+      "origin": "UbuntuESMApps",
+      "label": "UbuntuESMApps",
+      "archive": "{codename}-apps-security",
+      "site": "esm.ubuntu.com"
+    }
+  ],
+  "uu_file": "/etc/apt/apt.conf.d/52primous-unattended-upgrades",
+  "periodic_file": "/etc/apt/apt.conf.d/21primous-periodic",
+  "lock_units": ["apt-daily.service", "apt-daily-upgrade.service"],
+  "lock_dropin_name": "50-primous-lock.conf",
+  "lock_path": "/run/primous/primous.lock",
+  "timers": ["apt-daily.timer", "apt-daily-upgrade.timer"],
+  "package": "unattended-upgrades"
+}
