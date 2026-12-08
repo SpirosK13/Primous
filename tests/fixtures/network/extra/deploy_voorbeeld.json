@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "module": "deploy_voorbeeld",
+  "destinations": [
+    { "purpose": "Voorbeeld van een deploymentuitbreiding", "protocol": "tcp", "port": 443,
+      "addresses": ["185.125.190.36"], "dynamic": false }
+  ]
+}

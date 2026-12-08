@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "module": "nts",
+  "destinations": [
+    { "purpose": "NTS-KE TimeNL", "protocol": "tcp", "port": 4460,
+      "hosts": ["ntppool1.time.nl", "ntppool2.time.nl"], "dynamic": true, "service_users": ["_chrony"] },
+    { "purpose": "NTP met NTS TimeNL", "protocol": "udp", "port": 123,
+      "hosts": ["ntppool1.time.nl", "ntppool2.time.nl"], "dynamic": true, "service_users": ["_chrony"] }
+  ]
+}

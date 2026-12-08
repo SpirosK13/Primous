@@ -824,7 +824,9 @@ teardown() {
     run_bootstrap --yes
     [ "$status" -eq 0 ]
     [[ "$output" == *"nftables is niet actief"* ]]
-    not_called_prefix "nft "
+    # Alleen de alleen-lezende conflictdetectie in de preflight (nft list tables).
+    not_called_prefix "nft -c"
+    not_called_prefix "nft -f"
     called "$USG_AUDIT"
 }
 
@@ -837,6 +839,116 @@ teardown() {
     run_bootstrap --module packages --yes
     [ "$status" -eq 0 ]
     not_called_prefix "nft "
+}
+
+@test "firewall: geïnstalleerde bestanden gewijzigd na laden: validatie faalt" {
+    pro_attached
+    touch "$MOCK_STATE/nft_tamper_rules"
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"wijkt af van de Primous-configuratie"* ]]
+}
+
+@test "firewall: firewalld actief: geweigerd in de preflight, niets gewijzigd" {
+    pro_attached
+    touch "$MOCK_STATE/active_firewalld"
+    before="$(root_digest)"
+    run_bootstrap --yes
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"firewalld is actief"* ]]
+    assert_no_changes "$before"
+}
+
+@test "firewall: andere nftables-tabellen en actieve SSH worden vooraf gemeld" {
+    pro_attached
+    touch "$MOCK_STATE/active_ssh"
+    printf 'table ip docker {\n}\n' >>"$MOCK_STATE/ruleset"
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"andere nftables-tabellen gevonden (table ip docker)"* ]]
+    [[ "$output" == *"nieuwe inkomende SSH-verbindingen worden geblokkeerd"* ]]
+    called "nft list tables"
+}
+
+@test "firewall: zonder netwerkbeleid is de strikte firewall not_implemented" {
+    pro_attached
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"strikte uitgaande firewall: not_implemented (geen netwerkbeleid"* ]]
+    [[ "$output" == *"de strikte uitgaande firewall is not_implemented"* ]]
+    [ ! -e "$MOCK_STATE/strict_candidate" ]
+}
+
+@test "firewall: met netwerkbeleid wordt de strikte kandidaat gegenereerd en gecontroleerd, niet geladen" {
+    pro_attached
+    repo_with_network_policy
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"kandidaat gegenereerd en gecontroleerd"* ]]
+    called "dpkg --print-architecture"
+    grep -q 'meta skuid 42 ip daddr @apt_1_v4 tcp dport 443 accept' "$MOCK_STATE/strict_candidate"
+    "$ROOT/tests/check-nft-cis.sh" "$MOCK_STATE/strict_candidate"
+    # Alleen de overgangsfirewall wordt geladen; de kandidaat nooit.
+    [ "$(grep -c '^nft -f ' "$MOCK_LOG")" -eq 1 ]
+    called "nft -f $ETC/nftables.conf"
+    called_before "$(grep '^nft -c -f .*primous.nft$' "$MOCK_LOG")" "nft -f $ETC/nftables.conf"
+}
+
+@test "firewall: geldige deploymentuitbreiding komt in de kandidaat" {
+    pro_attached
+    repo_with_network_policy
+    mkdir -p "$ETC/primous/network.d"
+    chmod 755 "$ETC/primous" "$ETC/primous/network.d"
+    cp "$ROOT/tests/fixtures/network/extra/deploy_voorbeeld.json" "$ETC/primous/network.d/"
+    chmod 644 "$ETC/primous/network.d/deploy_voorbeeld.json"
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 0 ]
+    grep -q 'daddr @deploy_voorbeeld_1_v4 tcp dport 443 accept' "$MOCK_STATE/strict_candidate"
+}
+
+@test "firewall: ongeldig netwerkbeleid: geweigerd in de preflight, niets gewijzigd" {
+    pro_attached
+    repo_with_network_policy
+    printf '{"schema_version": 1, "module": "apt", "destinations": [{"purpose": "x", "protocol": "tcp", "port": 53, "addresses": ["9.9.9.10"], "dynamic": false}]}\n' \
+        >"$NETWORK_POLICY/apt.json"
+    before="$(root_digest)"
+    run_bootstrap --yes
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"poort 53"* ]]
+    [[ "$output" == *"het netwerkbeleid is ongeldig"* ]]
+    assert_no_changes "$before"
+}
+
+@test "firewall: ongeldige uitbreiding (rechten): geweigerd in de preflight" {
+    pro_attached
+    repo_with_network_policy
+    mkdir -p "$ETC/primous/network.d"
+    chmod 755 "$ETC/primous" "$ETC/primous/network.d"
+    cp "$ROOT/tests/fixtures/network/extra/deploy_voorbeeld.json" "$ETC/primous/network.d/"
+    chmod 666 "$ETC/primous/network.d/deploy_voorbeeld.json"
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"schrijfbaar voor groep of anderen"* ]]
+    not_called_prefix "nft -f"
+}
+
+@test "firewall: strikte kandidaat afgekeurd door nft -c: geweigerd in de preflight" {
+    pro_attached
+    repo_with_network_policy
+    touch "$MOCK_STATE/nft_strict_check_fails"
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"ongeldig volgens 'nft -c'"* ]]
+    not_called_prefix "nft -f"
+}
+
+@test "firewall: dienstgebruiker ontbreekt: geweigerd in de preflight (fail closed)" {
+    pro_attached
+    repo_with_network_policy
+    grep -v '^_chrony:' "$ROOT/tests/fixtures/network/passwd" >"$ETC/passwd"
+    run_bootstrap --module firewall --yes
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"geen van de dienstgebruikers (_chrony) bestaat"* ]]
 }
 
 # --- Locking -----------------------------------------------------------------------

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "module": "apt",
+  "destinations": [
+    { "purpose": "Ubuntu-archief via HTTPS", "protocol": "tcp", "port": 443,
+      "hosts": ["archive.ubuntu.com"], "dynamic": true, "service_users": ["_apt"] },
+    { "purpose": "Ubuntu-ports via HTTPS (niet-x86, tot en met 24.04)", "protocol": "tcp", "port": 443,
+      "hosts": ["ports.ubuntu.com"], "dynamic": true, "service_users": ["_apt"],
+      "architectures": ["arm64", "armhf", "ppc64el", "riscv64", "s390x"], "releases": ["22.04", "24.04"] },
+    { "purpose": "Ubuntu Pro-contractdienst", "protocol": "tcp", "port": 443,
+      "hosts": ["contracts.canonical.com"], "dynamic": true, "service_users": ["root"] }
+  ]
+}

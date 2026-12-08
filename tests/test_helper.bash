@@ -15,7 +15,7 @@ setup_sandbox() {
     mkdir -p "$BIN"
     local tool mock
     for tool in bash sed cat tr mktemp rm realpath dirname python3 stat cp touch find date chmod \
-        grep awk od cut getent flock mkdir paste sleep env; do
+        grep awk od cut getent flock mkdir paste sleep env cmp; do
         ln -s "$(command -v "$tool")" "$BIN/$tool"
     done
     for mock in "$ROOT"/tests/mocks/*; do
@@ -122,6 +122,20 @@ assert_no_changes() {
     not_called_prefix "usg "
     not_called_prefix "nft -f"
     [ "$(root_digest)" = "$1" ]
+}
+
+# Kopie van de runtimebestanden met het netwerkbeleid uit tests/fixtures/network als
+# policy/network (#17, #18 en #21 leveren dat beleid nog niet). Zet SCRIPT op de kopie
+# en installeert de passwd-fixture in de testmap.
+repo_with_network_policy() {
+    local repo="$BATS_TEST_TMPDIR/repo"
+    mkdir -p "$repo"
+    cp -R "$ROOT/bootstrap.sh" "$ROOT/lib" "$ROOT/modules" "$ROOT/policy" "$ROOT/files" "$repo/"
+    mkdir -p "$repo/policy/network"
+    cp "$ROOT"/tests/fixtures/network/policy/*.json "$repo/policy/network/"
+    cp "$ROOT/tests/fixtures/network/passwd" "$ETC/passwd"
+    SCRIPT="$repo/bootstrap.sh"
+    NETWORK_POLICY="$repo/policy/network"
 }
 
 show_calls() {

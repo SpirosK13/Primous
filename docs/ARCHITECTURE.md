@@ -24,6 +24,7 @@ staan in [INTERFACES.md](INTERFACES.md).
 | `lib/lock.sh` | Lokale locking met `flock` (zie [Locking](#locking)) |
 | `lib/pro.sh` | Alleen-lezende hulpfuncties voor Ubuntu Pro en USG en het vaste CIS-profiel |
 | `lib/py/policy.py` | Strikte lezer van het centrale beleid in `policy/` (`python3 -I`) |
+| `lib/py/firewall.py` | Generator en validator van de strikte nftables-ruleset uit het netwerkbeleid (`python3 -I`, alleen lezen; zie [Firewall](#firewall-9)) |
 | `modules/<id>.sh` | Eén module per verantwoordelijkheid (zie [Modules](#modules)) |
 | `policy/ubuntu-support.json` | Centrale lijst van Ubuntu LTS-versies (B1) |
 | `policy/preflight.json` | Voorlopige preflight-grenswaarden voor vrije schijfruimte |
@@ -117,7 +118,7 @@ vóór Pro en updates, zoals het modulecontract voorschrijft.
 | `packages` | `dpkg --audit` (preflight en validatie), `apt update`, `upgrade`, `dist-upgrade`, `autoremove --purge` | `preflight` | #7 |
 | `usg` | `pro enable usg` (indien nodig) en `usg` installeren of bijwerken | `pro` | #8 |
 | `cis` | `usg fix cis_level1_workstation`, zonder tailoring | `usg` | #8 |
-| `firewall` | nftables standaard weigeren, met syntaxcontrole, back-up en terugzetten | `preflight` | #9 |
+| `firewall` | nftables standaard weigeren, met syntaxcontrole, back-up en terugzetten; vooraf conflictdetectie en controle van de strikte kandidaat; validatie van `policy drop` en van de geïnstalleerde bestanden (zie [Firewall](#firewall-9)) | `preflight` | #9 |
 | `cis_audit` | `usg audit` en validatie van het XCCDF-rapport | `usg` | #8 |
 | `reboot` | Melden of een herstart nodig is; herstart nooit zelf | — | #24 |
 
@@ -300,6 +301,140 @@ De volledige tekst van de besluiten staat in Epic #6.
 | Documentatieproces | [#3](https://github.com/SpirosK13/Primous/issues/3) |
 | Versiebeheer en releases | [#4](https://github.com/SpirosK13/Primous/issues/4) |
 | Rulesets en Actions-beleid | [#5](https://github.com/SpirosK13/Primous/issues/5) |
+
+### Firewall (#9)
+
+> **Voorbereid, nog niet actief.** Op de branch van [#9](https://github.com/SpirosK13/Primous/issues/9)
+> (gestapeld op #7) bestaan de generator `lib/py/firewall.py`, de controle van de strikte
+> kandidaat in de preflight, de conflictdetectie en de bestandscontrole in de validatie.
+> Het activeren van de strikte firewall, de updater voor dynamische sets, de integratie
+> met het herstel van [#10](https://github.com/SpirosK13/Primous/issues/10) en de
+> connectiviteitsvalidatie zijn gepland. Op `main` en in de huidige keten blijft de
+> overgangsfirewall uit [README.md](../README.md#firewall-standaard-weigeren) actief.
+
+**Bronnen en generator.** De firewall is volledig code: de basisregels staan in
+`lib/py/firewall.py`, de toegestane bestemmingen in `policy/network/<module>.json` van de
+eigenaar-modules (#17 DNS, #18 NTS, #21/#22 pakketbronnen en Canonical-diensten) en de
+deploymentuitbreidingen in `/etc/primous/network.d/deploy_<naam>.json`. De generator
+bouwt daaruit één ruleset met default drop voor input, output en forward; het contract
+staat in [INTERFACES.md](INTERFACES.md#netwerkbestemmingen-en-firewall-allowlist-eigenaar-allowlist-9).
+Uitgaand verkeer is alleen mogelijk naar een set per bestemming, op protocol en poort, en
+waar het beleid dat aangeeft alleen voor de dienstgebruiker (`meta skuid`, bijv.
+`_apt`, `_chrony`, de resolver). Er is geen algemene HTTP(S)-regel; externe TCP/UDP 53 en
+DoT buiten de DNS-module worden gelogd en geweigerd, ook bij IPv6.
+
+**Dynamische bestemmingen (M9-1 t/m M9-3, voorzichtigste keuze).**
+
+| Verkeer | Aanpak | Gedrag bij fouten |
+| --- | --- | --- |
+| DoT (TCP 853) | Statische, geverifieerde providerset uit `dns.json`; alleen de resolver-uid. Failover en failback van #17 vragen geen firewallwijziging | Onbekend adres: geblokkeerd |
+| NTS-KE (TCP 4460), NTP (UDP 123) | Lege timeout-sets per bestemming, gevuld door de updater; alleen `_chrony` en alleen naar geleerde adressen (geen UDP 123 naar willekeurige bestemmingen) | Niet opgelost of verlopen: geblokkeerd; geen onbeveiligde fallback |
+| APT, Pro, USG, ESM (TCP 443) | Lege timeout-sets per hostnaam, gevuld door de updater; geen Canonical-adresbereiken als vangnet | Niet opgelost of verlopen: geblokkeerd; de validatie meldt de fout |
+
+De geplande updater (een systemd-oneshot, geen daemon) resolvet alleen hostnamen uit het
+manifest (`firewall.py dynamic-sets`) via de lokale validerende resolver (DoT +
+DNSSEC van #17), draait na de DNS-healthcheck, periodiek en vóór iedere APT-actie (ook
+vóór de APT-acties van de USG-fix), en voegt met `firewall.py elements` alleen globale
+unicastadressen toe, met een timeout tussen 15 minuten en 24 uur (TTL) en hoogstens 64
+elementen per set. Hij wijzigt nooit regels, verwijdert bij resolutiefouten niets en logt
+alleen setnamen, aantallen en fouten (geen DNS-queries). Verlopen elementen maken de
+bestemming weer onbereikbaar (fail closed); lopende verbindingen blijven via conntrack
+bestaan. Omdat het vervangen van de tabel de sets leegt, draait de updater direct na
+iedere keer laden.
+
+**Toepassen (gepland, rebasepunt #10).** De volgorde van `mod_firewall_apply` in de
+strikte modus, met het contract van #10:
+
+1. Genereren en `nft -c` (al in de preflight; een fout stopt de run vóór wijzigingen).
+2. `backup_register firewall` voor de persistente bestanden en `backup_register_nft firewall`.
+3. `rollback_arm 120 firewall`: herstel los van de sessie, ook als SSH wegvalt.
+4. Atomair laden met één `nft -f` die alleen de tabel `inet filter` vervangt; daarna de
+   updater.
+5. Connectiviteitsvalidatie: DoT-query met DNSSEC via de resolver, NTS-synchronisatie,
+   `apt-get update` via HTTPS, Pro-status, en negatieve controles (externe 53, DoT naar
+   een niet-goedgekeurde server, willekeurige HTTPS) voor IPv4 en, waar geconfigureerd,
+   IPv6.
+6. Pas daarna de persistente configuratie met `atomic_write` en `nft -c` als
+   validatiecommando, en `rollback_disarm`.
+7. Bij iedere fout: `backup_restore firewall` (bestanden en actieve ruleset), status
+   `failed`. Een herstart binnen de rollbacktermijn laadt nog de oude persistente
+   configuratie. Offline herstel loopt via de herstel-CLI van #10.
+
+Tot de strikte modus actief is, meldt de module `not_implemented` voor de strikte
+firewall (plan en uitvoering), terwijl de overgangsfirewall wordt toegepast **(M9-11)**.
+
+**USG en herhaalde uitvoering (B10).** USG verwijdert `ufw`, maakt `inet filter` alleen
+aan als die ontbreekt en zet nergens een `drop`-beleid; de CIS-regel
+`nftables_rules_permanent` schrijft de *actieve* ruleset naar `/etc/inet-filter.rules`
+en voegt een include toe aan `/etc/nftables.conf`. Daarom:
+
+- de firewallmodule draait na de USG-fix en schrijft beide bestanden bij iedere run
+  opnieuw uit de bron; de validatie controleert dat ze exact overeenkomen met de
+  Primous-configuratie (afwijking = kritieke fout) en dat alle drie de chains
+  `policy drop` hebben;
+- bij een herhaalde run blijft de strikte ruleset tijdens de USG-fix actief (een `drop` in
+  één base chain is definitief, ook naast een `accept`-chain van USG; aanname, te
+  verifiëren op VM #25); de updater vult
+  vóór de fix de APT-sets, zodat USG zonder brede tijdelijke toegang werkt;
+- of de strikte regels een eigen persistent pad krijgen naast `/etc/inet-filter.rules`
+  is **(M9-10)**.
+
+In de voorbereidende fase (`netprep`, #18) blijft de bestaande firewall staan; er komt
+geen algemene tijdelijke internettoegang.
+
+**Conflicten en buitensluiting (al actief in de preflight).** Een actieve `firewalld`
+stopt de run vóór wijzigingen. Andere nftables-tabellen (bijv. Docker) worden gemeld: de
+overgangsfirewall laadt met `flush ruleset` en verwijdert ze, de strikte firewall vervangt
+alleen `inet filter`. Is SSH actief, dan volgt een waarschuwing: inkomend wordt standaard
+geweigerd, dus een bestaande sessie blijft werken maar nieuwe inkomende verbindingen niet.
+
+**Beperkingen (B8).** IP-filtering garandeert geen domein- of applicatie-isolatie:
+gedeelde CDN- en Canonical-adressen bedienen ook andere diensten, en DoH naar een
+toegestane HTTPS-bestemming is niet volledig uit te sluiten. Captive portals (aanmelden
+via een browser) werken niet. Gebruikersapplicaties, browsers, de snap-store en andere
+niet-noodzakelijke diensten (o.a. `motd-news`, telemetrie, keyservers) hebben geen
+netwerktoegang; forward is dicht (Docker- en libvirt-NAT werken niet); ICMP echo is
+geblokkeerd. Geweigerd verkeer staat met de prefixen `primous-drop-in`, `-fwd`, `-out` en
+`-dns` beperkt (5 per minuut) in de kernellog. IPv4/IPv6-, DHCP-, route- en
+interfaceconfiguratie blijven ongemoeid; de regels zijn voor beide adresfamilies
+gelijkwaardig.
+
+**Verificatie.** Endpoints en dienstgebruikers per ondersteunde Ubuntu-versie (B1), echte
+DoT/DNSSEC, NTS, APT/ESM, failover en herstel na herstart worden geverifieerd op de
+VM-infrastructuur van [#25](https://github.com/SpirosK13/Primous/issues/25); dat is nog
+niet gebeurd.
+
+#### Beslispunten firewall (#9)
+
+- **(M9-1)** Dynamische bestemmingen: statische sets voor DoT, updater-sets met timeout
+  voor hostnamen en dienstgebruikers waar mogelijk (advies A + C + E uit het
+  vooronderzoek; was M2 en M-FW1). Geïmplementeerd in de generator; updater gepland.
+- **(M9-2)** Geen Canonical-adresbereiken als vangnet voor TCP 443, alleen updater-sets
+  (precies, maar gevoelig voor races tussen updater en APT; was M-FW2).
+- **(M9-3)** UDP 123 alleen naar geleerde adressen van `_chrony`, niet naar iedere
+  bestemming. Door NTS-serveronderhandeling (RFC 8915) kan het NTP-adres afwijken van de
+  NTS-KE-naam; #18 moet die namen in `nts.json` opnemen of de updater moet de actieve
+  chrony-bronnen leren (was M-FW3).
+- **(M9-4)** Geen ICMP echo in of uit (was M-FW4).
+- **(M9-5)** Alleen de eigen tabel `inet filter` vervangen; andere tabellen blijven en
+  worden gemeld; `firewalld` blokkeert. Tabelnaam `inet filter` om de CIS-controles en
+  `set_nftables_table` van USG te volgen, in plaats van een eigen naam (was M-FW5).
+- **(M9-6)** Elementtimeout 15 minuten–24 uur, hoogstens 64 elementen per set;
+  verversingsfrequentie van de updater (voorstel 5 minuten en vóór iedere APT-actie)
+  (was M-FW6).
+- **(M9-7)** DHCPv4/v6-clientverkeer altijd toegestaan (alleen clientpoorten en voor
+  DHCPv6 alleen link-local/multicast) in plaats van alleen bij gedetecteerd gebruik.
+- **(M9-8)** Ongeverifieerde bestemmingen (`"verified": false`) worden nu toegestaan en
+  gemeld; alternatief: weigeren tot verificatie op VM #25.
+- **(M9-9)** Inkomende deploymentuitbreidingen (bijv. SSH-beheer) staan niet in contract
+  versie 1.
+- **(M9-10)** Persistent pad van de strikte ruleset (in verband met
+  `nftables_rules_permanent`, M7 uit het USG-onderzoek).
+- **(M9-11)** Gedeeltelijk geïntegreerde module: de overgangsfirewall is `ok` en de
+  strikte firewall wordt als `not_implemented` gemeld zonder de run te laten falen (zoals
+  M5). Alternatief: een aparte geplande fase in de keten.
+- **(M9-12)** `service_users` met `root` (bijv. de Pro-client) beperkt alleen tot de
+  bestemming; per-unit-matching (`socket cgroupv2`) is een mogelijke verfijning.
 
 ### Buiten scope
 

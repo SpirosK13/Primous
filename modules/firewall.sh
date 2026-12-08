@@ -1,32 +1,120 @@
 # shellcheck shell=bash
-# modules/firewall.sh — firewall op standaard weigeren (CIS nftables_ensure_default_deny_policy).
-# Inhoudelijke eigenaar: #9 (firewallbeleid). Verplaatst uit bootstrap.sh zonder
-# gedragswijziging; de back-up gebruikt nog de bestaande eigen logica tot #10 de
-# gedeelde back-up levert. Modulecontract: docs/INTERFACES.md.
+# modules/firewall.sh — nftables-firewall (CIS nftables_ensure_default_deny_policy, B8).
+# Eigenaar: #9 (firewallbeleid en geïntegreerde netwerkvalidatie). Modulecontract en
+# netwerkcontract: docs/INTERFACES.md.
 #
-# USG voert deze CIS-regel bewust niet uit, omdat je jezelf op afstand kunt
-# buitensluiten. Op een werkstation is het veilig: inkomend alleen antwoorden op eigen
-# verbindingen, uitgaand alles toegestaan. Installeert files/nftables/inet-filter.rules
-# als /etc/inet-filter.rules en maakt /etc/nftables.conf die alleen dat bestand laadt
-# (idempotent).
+# Twee delen:
+# 1. Overgangsfirewall (actief): installeert files/nftables/inet-filter.rules als
+#    /etc/inet-filter.rules en maakt /etc/nftables.conf die alleen dat bestand laadt.
+#    Inkomend en forward standaard weigeren; uitgaand policy drop, maar nog alle nieuwe
+#    verbindingen toegestaan. De back-up gebruikt nog de eigen logica tot #10 de
+#    gedeelde back-up levert (rebasepunt).
+# 2. Strikte firewall (voorbereid, niet actief): lib/py/firewall.py bouwt uit
+#    policy/network/*.json en /etc/primous/network.d/*.json een ruleset met default drop
+#    voor input, output en forward. De preflight genereert en controleert die kandidaat
+#    (nft -c) als er netwerkbeleid is; activeren meldt not_implemented tot #10, #17,
+#    #18, #21 en #22 geïntegreerd zijn (zie docs/ARCHITECTURE.md, Firewall).
 
 _FIREWALL_SKIPPED=0
+# Strikte firewall: 'absent' (geen netwerkbeleid) of 'candidate' (gegenereerd en gecontroleerd).
+_FIREWALL_STRICT="absent"
+_FIREWALL_STRICT_WAITS="#10, #17, #18, #21 en #22"
 
-mod_firewall_describe() { echo "Firewall: nftables standaard weigeren (input, forward, output) met syntaxcontrole, back-up en terugzetten"; }
+mod_firewall_describe() { echo "Firewall: nftables standaard weigeren (input, forward, output) met syntaxcontrole, back-up en terugzetten; strikte uitgaande firewall voorbereid"; }
 mod_firewall_requires() { echo preflight; }
 
 _firewall_rules_src() { printf '%s\n' "$PRIMOUS_ROOT/files/nftables/inet-filter.rules"; }
+_firewall_policy_dir() { printf '%s\n' "$PRIMOUS_ROOT/policy/network"; }
+_firewall_py() { python3 -I "$PRIMOUS_ROOT/lib/py/firewall.py" "$@"; }
+
+# Gemeenschappelijke bronopties van lib/py/firewall.py. Uitbreidingen in
+# /etc/primous/network.d moeten van root zijn (in de testcontext: van de uitvoerende
+# gebruiker, zoals bij secretbestanden).
+_firewall_source_opts() {
+    local owner=0
+    if core_is_test_context; then
+        owner="$EUID"
+    fi
+    printf '%s\0' --policy-dir "$(_firewall_policy_dir)" \
+        --extra-dir "$(core_path /etc/primous/network.d)" --extra-owner "$owner"
+}
+
+# 0 als er netwerkbeleid van modules is (policy/network/*.json).
+_firewall_has_policy() {
+    local dir
+    dir="$(_firewall_policy_dir)"
+    [[ -d "$dir" ]] && compgen -G "$dir/*.json" >/dev/null
+}
+
+# Detecteert vooraf conflicterende firewallbeheerders, andere nftables-tabellen en het
+# risico op SSH-buitensluiting. Alleen lezen.
+_firewall_conflicts() {
+    local tables foreign
+    if systemctl is-active --quiet firewalld; then
+        error "Firewall: firewalld is actief en beheert de firewall ook; schakel firewalld uit of kies één beheerder. Er is niets gewijzigd."
+        return 1
+    fi
+    if tables="$(nft list tables 2>/dev/null)"; then
+        foreign="$(grep -vx 'table inet filter' <<<"$tables" | sed '/^$/d' | paste -sd, - || true)"
+        if [[ -n "$foreign" ]]; then
+            warn "Firewall: andere nftables-tabellen gevonden ($foreign). De overgangsfirewall laadt met 'flush ruleset' en verwijdert die; de strikte firewall vervangt alleen 'inet filter'."
+        fi
+    fi
+    if systemctl is-active --quiet ssh || [[ -n "${SSH_CONNECTION:-}" ]]; then
+        warn "Firewall: SSH is actief. Inkomend verkeer wordt standaard geweigerd: een bestaande sessie blijft werken, nieuwe inkomende SSH-verbindingen worden geblokkeerd."
+    fi
+}
+
+# Genereert de strikte ruleset in een tijdelijk bestand en controleert de syntax met
+# 'nft -c' (wijzigt niets). Zet _FIREWALL_STRICT.
+_firewall_strict_candidate() {
+    local -a src
+    local tmp arch
+    if ! _firewall_has_policy; then
+        _FIREWALL_STRICT="absent"
+        return 0
+    fi
+    mapfile -d '' -t src < <(_firewall_source_opts)
+    _firewall_py check "${src[@]}" >/dev/null || {
+        error "Firewall: het netwerkbeleid is ongeldig (zie hierboven); er is niets gewijzigd."
+        return 1
+    }
+    arch="$(dpkg --print-architecture)" || {
+        error "Firewall: de architectuur kon niet worden bepaald."
+        return 1
+    }
+    tmp="$(mktemp -d)"
+    core_cleanup_add "$tmp"
+    _firewall_py render "${src[@]}" --passwd "$(core_path /etc/passwd)" \
+        --os-release "$(core_path /etc/os-release)" --arch "$arch" >"$tmp/primous.nft" || {
+        error "Firewall: de strikte ruleset kon niet worden gegenereerd; er is niets gewijzigd."
+        return 1
+    }
+    nft -c -f "$tmp/primous.nft" || {
+        error "Firewall: de gegenereerde strikte ruleset is ongeldig volgens 'nft -c'; er is niets gewijzigd."
+        return 1
+    }
+    _FIREWALL_STRICT="candidate"
+}
 
 mod_firewall_preflight() {
     [[ -f "$(_firewall_rules_src)" ]] || {
         error "Firewallregels ontbreken: $(_firewall_rules_src)"
         return 1
     }
+    _firewall_conflicts
+    _firewall_strict_candidate
 }
 
 mod_firewall_plan() {
     echo "Firewall: nftables op standaard weigeren (input, forward, output) in /etc/nftables.conf en"
     echo "          /etc/inet-filter.rules; syntaxcontrole vooraf, back-up en terugzetten bij een fout"
+    if [[ "$_FIREWALL_STRICT" == "candidate" ]]; then
+        echo "          strikte uitgaande firewall: kandidaat gegenereerd en gecontroleerd, nog niet"
+        echo "          geactiveerd (not_implemented, wacht op $_FIREWALL_STRICT_WAITS)"
+    else
+        echo "          strikte uitgaande firewall: not_implemented (geen netwerkbeleid; wacht op $_FIREWALL_STRICT_WAITS)"
+    fi
 }
 
 # Inhoud van nftables.conf die alleen het opgegeven regelbestand laadt.
@@ -101,9 +189,24 @@ mod_firewall_apply() {
     # 4. Controleren dat policy drop echt actief is.
     _firewall_policy_drop_active || die "De firewall voor standaard weigeren is niet actief."
     echo "Firewall: standaard weigeren actief (input, forward, output); back-up met achtervoegsel .primous-bak-$stamp"
+    warn "Firewall: de strikte uitgaande firewall is not_implemented (wacht op $_FIREWALL_STRICT_WAITS); uitgaande verbindingen zijn nog toegestaan."
+}
+
+# 0 als de geïnstalleerde bestanden overeenkomen met de bron (bijv. niet door de
+# USG-regel nftables_rules_permanent overschreven).
+_firewall_files_match() {
+    local etc
+    etc="$(core_path /etc)"
+    if cmp -s "$(_firewall_rules_src)" "$etc/inet-filter.rules" &&
+        cmp -s <(_firewall_nft_conf "$etc/inet-filter.rules") "$etc/nftables.conf"; then
+        return 0
+    fi
+    error "Firewall: /etc/nftables.conf of /etc/inet-filter.rules wijkt af van de Primous-configuratie."
+    return 1
 }
 
 mod_firewall_validate() {
     [[ $_FIREWALL_SKIPPED -eq 0 ]] || return 0
     _firewall_policy_drop_active
+    _firewall_files_match
 }
