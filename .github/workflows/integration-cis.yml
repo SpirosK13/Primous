@@ -96,7 +96,7 @@ jobs:
         if: inputs.mode == 'fix'
         timeout-minutes: 5
         run: |
-          if command -v sshd >/dev/null; then sudo sshd -t && echo "sshd-configuratie geldig"; fi
+          scripts/ci-check-sshd.sh
           sudo nft list ruleset > "$RUNNER_TEMP/ruleset.txt"
           cat "$RUNNER_TEMP/ruleset.txt"
           tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"

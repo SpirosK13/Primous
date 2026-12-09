@@ -724,3 +724,150 @@ run_pr() {
     run_pr "fix: a" bootstrap.sh
     [ "$status" -eq 0 ]
 }
+
+# --- scripts/previous-release-tag.sh (vorige release-tag) -----------------------
+
+# Hulpfuncties: lege repository, lege commit met bericht, script uitvoeren in de repository.
+prev_repo() {
+    git init -q -b main "$1"
+}
+prev_commit() {
+    git -C "$1" commit -q --allow-empty -m "$2"
+}
+prev_run() {
+    run bash -c 'cd "$1" && "$2" "$3"' _ "$1" "$ROOT/scripts/previous-release-tag.sh" "$2"
+}
+
+@test "vorige tag: tag op de root-commit geeft lege uitvoer (regressie v0.1.0)" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    git -C "$WORK/r" tag -a -m "v0.1.0" v0.1.0
+    prev_run "$WORK/r" v0.1.0
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "vorige tag: lichte tag op de root-commit geeft ook lege uitvoer" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    git -C "$WORK/r" tag v0.1.0
+    prev_run "$WORK/r" v0.1.0
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "vorige tag: normale voorgaande release-tag" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    git -C "$WORK/r" tag -a -m "v0.1.0" v0.1.0
+    prev_commit "$WORK/r" "feat: meer"
+    git -C "$WORK/r" tag -a -m "v0.2.0" v0.2.0
+    prev_run "$WORK/r" v0.2.0
+    [ "$status" -eq 0 ]
+    [ "$output" = "v0.1.0" ]
+}
+
+@test "vorige tag: geen eerdere release-tag in de historie geeft lege uitvoer" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "chore: start"
+    git -C "$WORK/r" tag niet-een-release
+    prev_commit "$WORK/r" "feat: eerste release"
+    git -C "$WORK/r" tag v0.1.0
+    prev_run "$WORK/r" v0.1.0
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "vorige tag: meerdere tags, hoogste volgens SemVer; prerelease telt niet" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: a"
+    git -C "$WORK/r" tag v0.2.0
+    prev_commit "$WORK/r" "feat: b"
+    git -C "$WORK/r" tag v0.10.0
+    git -C "$WORK/r" tag v0.9.0
+    git -C "$WORK/r" tag v0.11.0-rc.1
+    prev_commit "$WORK/r" "feat: c"
+    git -C "$WORK/r" tag v0.11.0
+    prev_run "$WORK/r" v0.11.0
+    [ "$status" -eq 0 ]
+    [ "$output" = "v0.10.0" ]
+}
+
+@test "vorige tag: niet-bereikbare tags (zijtak, latere commits) tellen niet" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    git -C "$WORK/r" tag v0.1.0
+    git -C "$WORK/r" checkout -q -b zijtak
+    prev_commit "$WORK/r" "feat: zijtak"
+    git -C "$WORK/r" tag v0.9.0
+    git -C "$WORK/r" checkout -q main
+    prev_commit "$WORK/r" "feat: main"
+    git -C "$WORK/r" tag v0.2.0
+    prev_commit "$WORK/r" "feat: later"
+    git -C "$WORK/r" tag v0.3.0
+    prev_run "$WORK/r" v0.2.0
+    [ "$status" -eq 0 ]
+    [ "$output" = "v0.1.0" ]
+}
+
+@test "vorige tag: ontbrekende tag is een fout (fail closed)" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    prev_run "$WORK/r" v9.9.9
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FOUT: tag 'v9.9.9' bestaat niet"* ]]
+}
+
+@test "vorige tag: tag die niet naar een commit wijst is een fout" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    git -C "$WORK/r" tag v0.1.0 "$(git -C "$WORK/r" rev-parse 'HEAD^{tree}')"
+    prev_run "$WORK/r" v0.1.0
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"wijst niet naar een commit"* ]]
+}
+
+@test "vorige tag: buiten een Git-repository is een fout" {
+    mkdir -p "$WORK/leeg"
+    prev_run "$WORK/leeg" v0.1.0
+    [ "$status" -ne 0 ]
+}
+
+@test "vorige tag: shallow clone is een fout, geen schijnbare root-commit" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    git -C "$WORK/r" tag v0.1.0
+    prev_commit "$WORK/r" "feat: meer"
+    git -C "$WORK/r" tag v0.2.0
+    git clone -q --depth 1 --branch v0.2.0 "file://$WORK/r" "$WORK/shallow" 2>/dev/null
+    prev_run "$WORK/shallow" v0.2.0
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"shallow clone"* ]]
+}
+
+@test "vorige tag: beschadigde repository (ontbrekend object) is een fout" {
+    prev_repo "$WORK/r"
+    prev_commit "$WORK/r" "feat: start"
+    prev_commit "$WORK/r" "feat: meer"
+    git -C "$WORK/r" tag v0.2.0
+    local parent
+    parent="$(git -C "$WORK/r" rev-parse HEAD^)"
+    rm -f "$WORK/r/.git/objects/${parent:0:2}/${parent:2}"
+    prev_run "$WORK/r" v0.2.0
+    [ "$status" -ne 0 ]
+}
+
+@test "vorige tag: zonder argument gebruiksmelding en exitcode 2" {
+    run "$ROOT/scripts/previous-release-tag.sh"
+    [ "$status" -eq 2 ]
+}
+
+# shellcheck disable=SC2016 # letterlijke workflowtekst met $
+@test "release-workflow: release- en herstel-job bepalen de vorige tag met hetzelfde script" {
+    local wf="$ROOT/.github/workflows/release.yml"
+    [ "$(grep -c 'scripts/previous-release-tag.sh' "$wf")" -eq 2 ]
+    grep -qF 'previous="$(scripts/previous-release-tag.sh "$LAST_TAG")"' "$wf"
+    grep -qF 'previous="$(scripts/previous-release-tag.sh "$TAG")"' "$wf"
+    run grep -cE 'tag --merged "\$(LAST_TAG|TAG)\^"' "$wf"
+    [ "$output" = 0 ]
+}
