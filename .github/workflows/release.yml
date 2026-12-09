@@ -176,8 +176,8 @@ jobs:
           LAST_TAG: ${{ needs.gate.outputs.last_tag }}
         run: |
           if [ -z "$LAST_TAG" ]; then echo "Geen vorige release-tag."; exit 0; fi
-          git tag --merged "$LAST_TAG^" > "$RUNNER_TEMP/previous-tags.txt"
-          previous="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/previous-tags.txt")"
+          # Ook correct als de vorige tag op een root-commit staat; Git-fouten stoppen de stap.
+          previous="$(scripts/previous-release-tag.sh "$LAST_TAG")"
           args=(check --tag "$LAST_TAG")
           if [ -n "$previous" ]; then args+=(--previous-tag "$previous"); fi
           set +e
@@ -247,8 +247,8 @@ jobs:
           SHA: ${{ inputs.herstel_sha }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          git tag --merged "$TAG^" > "$RUNNER_TEMP/previous-tags.txt"
-          previous="$(python3 -I scripts/check_release_gate.py last-tag --tags "$RUNNER_TEMP/previous-tags.txt")"
+          # Ook correct als de tag op een root-commit staat; Git-fouten stoppen de stap.
+          previous="$(scripts/previous-release-tag.sh "$TAG")"
           args=(recover --tag "$TAG" --sha "$SHA")
           if [ -n "$previous" ]; then args+=(--previous-tag "$previous"); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
