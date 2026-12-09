@@ -75,6 +75,18 @@ jobs:
             > "$RUNNER_TEMP/ruleset.txt"
           cat "$RUNNER_TEMP/ruleset.txt"
           tests/check-nft-cis.sh "$RUNNER_TEMP/ruleset.txt"
+      - name: sshd-validatie op een echte runner (positief en negatief)
+        # Zelfde controle als na de hardening in de CIS-workflow; ssh draait hier
+        # niet, dus ook de ontbrekende /run/sshd wordt hier echt geoefend.
+        run: |
+          scripts/ci-check-sshd.sh
+          if [ -d /run/sshd ]; then echo "/run/sshd bestaat (ssh draait of is gestart)"; else echo "/run/sshd ontbreekt na de controle, zoals verwacht"; fi
+          printf 'OngeldigeOptie ja\n' > "$RUNNER_TEMP/bad_sshd_config"
+          if scripts/ci-check-sshd.sh --config "$RUNNER_TEMP/bad_sshd_config"; then
+            echo "::error::Een ongeldige sshd-configuratie werd niet herkend."
+            exit 1
+          fi
+          echo "Ongeldige configuratie correct afgewezen."
       - name: --help en --version zonder root
         run: |
           ./bootstrap.sh --help

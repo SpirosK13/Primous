@@ -142,6 +142,11 @@ Verloop en grenzen:
   (`aide --init`, onderdeel van het volledige CIS-profiel) langer dan een uur.
 - `bootstrap.sh` heeft een eigen time-out van 160 minuten, de hele job 180 minuten.
   Zo blijft tijd over voor de cleanup.
+- Na de hardening valideert `scripts/ci-check-sshd.sh` de sshd-configuratie met
+  `sshd -t`. Ontbreekt `/run/sshd` omdat ssh niet draait, dan maakt het script die map
+  tijdelijk aan (zoals systemd bij het starten van ssh) en verwijdert hem daarna weer.
+  Een ongeldige configuratie laat de job falen. De CI oefent deze controle op een
+  echte runner, positief en negatief.
 - Na `bootstrap.sh` volgen altijd, ook na een fout of een time-out van de stap, eerst
   het ontkoppelen en het wissen van het token (`scripts/ci-pro-cleanup.sh`) en daarna
   het USG-rapport.
